@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="14dp"
+    android:background="@color/bg_primary">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/tvInspectorFile"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Inspector: Select an APK in Scanner"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnQuickResign"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:text="Re-Sign APK"
+            android:textSize="11sp"
+            android:textColor="@color/accent_emerald"
+            app:strokeColor="@color/accent_emerald"
+            app:icon="@drawable/ic_key"
+            app:iconSize="14dp"
+            app:iconTint="@color/accent_emerald"
+            app:cornerRadius="8dp" />
+    </LinearLayout>
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/inspectorTabs"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_card"
+        app:tabIndicatorColor="@color/accent_emerald"
+        app:tabSelectedTextColor="@color/accent_emerald"
+        app:tabTextColor="@color/text_secondary" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="end"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCopyInspector"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:text="Copy Output"
+            android:textSize="11sp"
+            android:textColor="@color/accent_cyan"
+            app:icon="@drawable/ic_copy"
+            app:iconSize="14dp"
+            app:iconTint="@color/accent_cyan" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_terminal"
+        android:padding="12dp">
+
+        <TextView
+            android:id="@+id/tvInspectorOutput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="Koi APK load nahi hai.\nScanner tab se APK pick karein — yahan decoded AndroidManifest.xml, file structure, size breakdown aur extracted URLs milenge."
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textIsSelectable="true"
+            android:lineSpacingExtra="2dp" />
+    </ScrollView>
+
+</LinearLayout>

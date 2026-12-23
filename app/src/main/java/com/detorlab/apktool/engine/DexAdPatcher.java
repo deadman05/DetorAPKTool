@@ -1,0 +1,358 @@
+package com.detorlab.apktool.engine;
+
+import org.jf.dexlib2.AccessFlags;
+import org.jf.dexlib2.DexFileFactory;
+import org.jf.dexlib2.Opcode;
+import org.jf.dexlib2.Opcodes;
+import org.jf.dexlib2.dexbacked.DexBackedDexFile;
+import org.jf.dexlib2.iface.DexFile;
+import org.jf.dexlib2.iface.Method;
+import org.jf.dexlib2.iface.MethodImplementation;
+import org.jf.dexlib2.iface.instruction.Instruction;
+import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
+import org.jf.dexlib2.iface.instruction.formats.Instruction21c;
+import org.jf.dexlib2.iface.instruction.formats.Instruction31c;
+import org.jf.dexlib2.iface.reference.MethodReference;
+import org.jf.dexlib2.iface.reference.Reference;
+import org.jf.dexlib2.iface.reference.StringReference;
+import org.jf.dexlib2.iface.value.EncodedValue;
+import org.jf.dexlib2.iface.value.StringEncodedValue;
+import org.jf.dexlib2.immutable.ImmutableMethod;
+import org.jf.dexlib2.immutable.ImmutableMethodImplementation;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31c;
+import org.jf.dexlib2.immutable.reference.ImmutableStringReference;
+import org.jf.dexlib2.immutable.value.ImmutableStringEncodedValue;
+import org.jf.dexlib2.rewriter.DexRewriter;
+import org.jf.dexlib2.rewriter.EncodedValueRewriter;
+import org.jf.dexlib2.rewriter.InstructionRewriter;
+import org.jf.dexlib2.rewriter.MethodRewriter;
+import org.jf.dexlib2.rewriter.Rewriter;
+import org.jf.dexlib2.rewriter.RewriterModule;
+import org.jf.dexlib2.rewriter.Rewriters;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * 3-Layer DEX Bytecode Ad & Popup Patcher:
+ *  1) Safe Method Stubbing for 17+ major Ad SDKs
+ *  2) Telegram Join Popup / Dialog Method Neutralization
+ *  3) Ad/Tracker Hostname & t.me URL Neutralizer in DEX String Pool
+ */
+public class DexAdPatcher {
+
+    public static class PatchOptions {
+        public boolean stubAdSdks = true;
+        public boolean neutralizeAdUrls = true;
+        public boolean removeTelegramPopups = true;
+        public boolean alignAndSign = true;
+    }
+
+    public static class DexStats {
+        public int stubbedAdMethods = 0;
+        public int stubbedTelegramPopups = 0;
+        public int neutralizedStrings = 0;
+        public boolean modified = false;
+    }
+
+    private static final String[] AD_CLASS_PREFIXES = {
+        "Lcom/google/android/gms/ads/",
+        "Lcom/google/ads/",
+        "Lcom/unity3d/services/ads/",
+        "Lcom/unity3d/ads/",
+        "Lcom/applovin/",
+        "Lcom/facebook/ads/",
+        "Lcom/ironsource/mediationsdk/",
+        "Lcom/startapp/sdk/ads/",
+        "Lcom/bytedance/sdk/openadsdk/",
+        "Lcom/vungle/",
+        "Lcom/chartboost/sdk/",
+        "Lcom/inmobi/ads/",
+        "Lcom/mbridge/msdk/",
+        "Lcom/tapjoy/",
+        "Lcom/yandex/mobile/ads/",
+        "Lcom/adcolony/sdk/",
+        "Lcom/huawei/hms/ads/"
+    };
+
+    private static final Set<String> AD_METHOD_NAMES = new HashSet<>(Arrays.asList(
+        "loadAd", "loadAds", "load", "show", "showAd", "showInterstitial",
+        "showRewarded", "showRewardedAd", "showBanner", "loadInterstitial",
+        "loadRewardedAd", "loadBanner", "loadNativeAd", "loadAppOpenAd",
+        "initialize", "init", "startAutoRefresh", "requestAd", "fetchAd", "preload"
+    ));
+
+    private static final String[] AD_HOST_KEYWORDS = {
+        "googleads.g.doubleclick.net",
+        "pagead2.googlesyndication.com",
+        "adservice.google.com",
+        "tpc.googlesyndication.com",
+        "googleadservices.com",
+        "unityads.unity3d.com",
+        "auction.unityads.unity3d.com",
+        "config.unityads.unity3d.com",
+        "d.applovin.com",
+        "rt.applovin.com",
+        "ms.applovin.com",
+        "a.applovin.com",
+        "ads.mopub.com",
+        "an.facebook.com",
+        "graph.facebook.com/network_ads",
+        "init.supersonicads.com",
+        "outcome-ssp.supersonicads.com",
+        "startappservice.com",
+        "req.startappservice.com",
+        "api.vungle.com",
+        "ads.vungle.com",
+        "ads.inmobi.com",
+        "live.chartboost.com",
+        "adcolony.com",
+        "pangolin-sdk-toutiao.com",
+        "api-access.pangolin-sdk-toutiao.com",
+        "ads.yandex.ru",
+        "app-measurement.com",
+        "flurry.com"
+    };
+
+    public static DexStats patchDexFile(File inputDex, File outputDex, PatchOptions options) throws Exception {
+        DexStats stats = new DexStats();
+        DexBackedDexFile dexFile;
+        try (InputStream is = new BufferedInputStream(new FileInputStream(inputDex))) {
+            dexFile = DexBackedDexFile.fromInputStream(Opcodes.getDefault(), is);
+        }
+
+        DexRewriter rewriter = new DexRewriter(new RewriterModule() {
+            @Override
+            public Rewriter<Method> getMethodRewriter(Rewriters rewriters) {
+                return new MethodRewriter(rewriters) {
+                    @Override
+                    public Method rewrite(Method method) {
+                        Method base = super.rewrite(method);
+                        MethodImplementation impl = base.getImplementation();
+                        if (impl == null) return base;
+
+                        String mName = base.getName();
+                        if ("<init>".equals(mName) || "<clinit>".equals(mName)) {
+                            return base;
+                        }
+
+                        if (options.stubAdSdks && shouldStubAdMethod(base)) {
+                            MethodImplementation stub = buildSafeStub(base);
+                            if (stub != null) {
+                                stats.stubbedAdMethods++;
+                                stats.modified = true;
+                                return new ImmutableMethod(
+                                        base.getDefiningClass(),
+                                        base.getName(),
+                                        base.getParameters(),
+                                        base.getReturnType(),
+                                        base.getAccessFlags(),
+                                        base.getAnnotations(),
+                                        base.getHiddenApiRestrictions(),
+                                        stub
+                                );
+                            }
+                        }
+
+                        if (options.removeTelegramPopups && isTelegramPopupMethod(base)) {
+                            MethodImplementation stub = buildSafeStub(base);
+                            if (stub != null) {
+                                stats.stubbedTelegramPopups++;
+                                stats.modified = true;
+                                return new ImmutableMethod(
+                                        base.getDefiningClass(),
+                                        base.getName(),
+                                        base.getParameters(),
+                                        base.getReturnType(),
+                                        base.getAccessFlags(),
+                                        base.getAnnotations(),
+                                        base.getHiddenApiRestrictions(),
+                                        stub
+                                );
+                            }
+                        }
+
+                        return base;
+                    }
+                };
+            }
+
+            @Override
+            public Rewriter<Instruction> getInstructionRewriter(Rewriters rewriters) {
+                return new InstructionRewriter(rewriters) {
+                    @Override
+                    public Instruction rewrite(Instruction instruction) {
+                        if (instruction instanceof ReferenceInstruction) {
+                            Reference ref = ((ReferenceInstruction) instruction).getReference();
+                            if (ref instanceof StringReference) {
+                                String orig = ((StringReference) ref).getString();
+                                String replaced = maybeNeutralizeString(orig, options);
+                                if (replaced != null && !replaced.equals(orig)) {
+                                    stats.neutralizedStrings++;
+                                    stats.modified = true;
+                                    if (instruction instanceof Instruction21c) {
+                                        Instruction21c i21 = (Instruction21c) instruction;
+                                        return new ImmutableInstruction21c(
+                                                i21.getOpcode(),
+                                                i21.getRegisterA(),
+                                                new ImmutableStringReference(replaced));
+                                    } else if (instruction instanceof Instruction31c) {
+                                        Instruction31c i31 = (Instruction31c) instruction;
+                                        return new ImmutableInstruction31c(
+                                                i31.getOpcode(),
+                                                i31.getRegisterA(),
+                                                new ImmutableStringReference(replaced));
+                                    }
+                                }
+                            }
+                        }
+                        return super.rewrite(instruction);
+                    }
+                };
+            }
+
+            @Override
+            public Rewriter<EncodedValue> getEncodedValueRewriter(Rewriters rewriters) {
+                return new EncodedValueRewriter(rewriters) {
+                    @Override
+                    public EncodedValue rewrite(EncodedValue value) {
+                        if (value instanceof StringEncodedValue) {
+                            String orig = ((StringEncodedValue) value).getValue();
+                            String replaced = maybeNeutralizeString(orig, options);
+                            if (replaced != null && !replaced.equals(orig)) {
+                                stats.neutralizedStrings++;
+                                stats.modified = true;
+                                return new ImmutableStringEncodedValue(replaced);
+                            }
+                        }
+                        return super.rewrite(value);
+                    }
+                };
+            }
+        });
+
+        DexFile rewritten = rewriter.getDexFileRewriter().rewrite(dexFile);
+        if (stats.modified) {
+            DexFileFactory.writeDexFile(outputDex.getAbsolutePath(), rewritten);
+        }
+        return stats;
+    }
+
+    private static boolean shouldStubAdMethod(Method method) {
+        String cls = method.getDefiningClass();
+        boolean isAdClass = false;
+        for (String prefix : AD_CLASS_PREFIXES) {
+            if (cls.startsWith(prefix)) {
+                isAdClass = true;
+                break;
+            }
+        }
+        if (!isAdClass) return false;
+        return AD_METHOD_NAMES.contains(method.getName());
+    }
+
+    private static boolean isTelegramPopupMethod(Method method) {
+        String cls = method.getDefiningClass();
+        if (cls.startsWith("Landroidx/") || cls.startsWith("Landroid/")
+                || cls.startsWith("Lorg/telegram/") || cls.startsWith("Lkotlin/")) {
+            return false;
+        }
+        if (!"V".equals(method.getReturnType())) return false;
+
+        MethodImplementation impl = method.getImplementation();
+        if (impl == null) return false;
+
+        boolean hasTelegramLink = false;
+        boolean hasDialogOrIntent = false;
+        int instructionCount = 0;
+
+        for (Instruction inst : impl.getInstructions()) {
+            instructionCount++;
+            if (inst instanceof ReferenceInstruction) {
+                Reference ref = ((ReferenceInstruction) inst).getReference();
+                if (ref instanceof StringReference) {
+                    String s = ((StringReference) ref).getString().toLowerCase(Locale.US);
+                    if (s.contains("t.me/") || s.contains("telegram.me/")
+                            || s.contains("telegram.dog/") || s.startsWith("tg://")) {
+                        hasTelegramLink = true;
+                    }
+                } else if (ref instanceof MethodReference) {
+                    String defCls = ((MethodReference) ref).getDefiningClass();
+                    String mName = ((MethodReference) ref).getName();
+                    if (defCls.contains("AlertDialog") || defCls.contains("Dialog")
+                            || defCls.contains("Toast") || "startActivity".equals(mName)) {
+                        hasDialogOrIntent = true;
+                    }
+                }
+            }
+        }
+        return hasTelegramLink && hasDialogOrIntent && instructionCount < 180;
+    }
+
+    private static String maybeNeutralizeString(String s, PatchOptions options) {
+        if (s == null || s.length() < 6 || s.length() > 400) return null;
+        String lower = s.toLowerCase(Locale.US);
+
+        if (options.removeTelegramPopups) {
+            if (lower.contains("t.me/") || lower.contains("telegram.me/")
+                    || lower.contains("telegram.dog/") || lower.startsWith("tg://")) {
+                return "https://127.0.0.1";
+            }
+        }
+
+        if (options.neutralizeAdUrls) {
+            for (String host : AD_HOST_KEYWORDS) {
+                if (lower.contains(host)) {
+                    if (lower.startsWith("http://") || lower.startsWith("https://")) {
+                        return "https://127.0.0.1";
+                    }
+                    return "127.0.0.1";
+                }
+            }
+        }
+        return null;
+    }
+
+    private static MethodImplementation buildSafeStub(Method method) {
+        int paramRegs = AccessFlags.STATIC.isSet(method.getAccessFlags()) ? 0 : 1;
+        for (CharSequence p : method.getParameterTypes()) {
+            char c = p.charAt(0);
+            paramRegs += (c == 'J' || c == 'D') ? 2 : 1;
+        }
+        int regCount = paramRegs + 2;
+
+        String ret = method.getReturnType();
+        List<Instruction> insns = new ArrayList<>();
+        if ("V".equals(ret)) {
+            insns.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
+        } else if ("Z".equals(ret) || "B".equals(ret) || "S".equals(ret)
+                || "C".equals(ret) || "I".equals(ret) || "F".equals(ret)) {
+            insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
+            insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+        } else if ("J".equals(ret) || "D".equals(ret)) {
+            insns.add(new ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 0));
+            insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
+        } else if (ret.startsWith("L") || ret.startsWith("[")) {
+            insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
+            insns.add(new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0));
+        } else {
+            return null;
+        }
+        return new ImmutableMethodImplementation(
+                regCount, insns, Collections.emptyList(), Collections.emptyList());
+    }
+}

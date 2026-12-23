@@ -1,0 +1,5 @@
+-keep class com.detorlab.apktool.** { *; }
+-keep class org.jf.dexlib2.** { *; }
+-keep class com.android.apksig.** { *; }
+-dontwarn javax.annotation.**
+-dontwarn com.google.errorprone.annotations.**

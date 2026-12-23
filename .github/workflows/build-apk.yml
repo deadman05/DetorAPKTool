@@ -1,0 +1,53 @@
+name: Build Detor APK Tool
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Release Signing Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/release.keystore \
+            -alias detorlab \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass detorlab123 -keypass detorlab123 \
+            -dname "CN=DetorLab, OU=Mobile, O=DetorLab, L=India, C=IN"
+
+      - name: Build Debug & Release APKs
+        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: Rename Output APKs
+        run: |
+          mkdir -p output-apks
+          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v1.0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v1.0-release.apk
+          ls -lh output-apks/
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DetorAPKTool-v1.0-APKs
+          path: output-apks/*.apk
+          retention-days: 30
