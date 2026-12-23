@@ -26,6 +26,19 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Compile SigKill PMS Hook Payload (sigkill_hook.dex)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ANDROID_JAR=$(ls -1 "${SDK_DIR}/platforms"/android-*/android.jar | sort -V | tail -n 1)
+          D8_BIN=$(ls -1 "${SDK_DIR}/build-tools"/*/d8 | sort -V | tail -n 1)
+          echo "Using android.jar: $ANDROID_JAR"
+          echo "Using d8: $D8_BIN"
+          mkdir -p build_sigkill/classes build_sigkill/dex
+          javac -source 8 -target 8 -cp "$ANDROID_JAR" -d build_sigkill/classes sigkill_src/com/detorlab/sigkill/*.java
+          "$D8_BIN" --min-api 21 --lib "$ANDROID_JAR" --output build_sigkill/dex $(find build_sigkill/classes -name '*.class')
+          cp build_sigkill/dex/classes.dex app/src/main/assets/sigkill_hook.dex
+          ls -lh app/src/main/assets/sigkill_hook.dex
+
       - name: Verify Permanent Release Signing Keystore
         run: |
           if [ -f app/release.keystore ]; then
@@ -47,13 +60,13 @@ jobs:
       - name: Rename Output APKs
         run: |
           mkdir -p output-apks
-          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v2.0-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v2.0-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v2.1-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v2.1-release.apk
           ls -lh output-apks/
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DetorAPKTool-v2.0-APKs
+          name: DetorAPKTool-v2.1-APKs
           path: output-apks/*.apk
           retention-days: 30

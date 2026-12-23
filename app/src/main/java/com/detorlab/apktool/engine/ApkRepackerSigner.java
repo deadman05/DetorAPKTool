@@ -28,13 +28,11 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /**
- * v2.0 Universal Anti-Split Merger, Ad Patcher & Multi-Keystore APK Signer:
- *  - mergeAndPatchToUniversalApk(): merges base.apk + all split_config.*.apk into ONE
- *    single standalone .APK that installs directly on ANY phone without needing SAI or MT Manager!
- *  - Patches binary AndroidManifest.xml (strips isSplitRequired/splitTypes, disables Ad components)
- *  - Merges split resources.arsc tables via ArscMerger
- *  - Patches DEX files via DexAdPatcher (ads, popups, URLs, FLAG_SECURE)
- *  - OOM-safe 64KB streaming for huge native .so & Unity assets
+ * v2.1 Universal Anti-Split Merger, Ad Patcher & MT-Style Signature Killer Engine:
+ *  - Extracts original APK X.509 cert before patching
+ *  - Injects customized SigKillApp PMS Hook DEX + hooks <application android:name> in binary Manifest
+ *  - Merges split APKs + resources.arsc into ONE standalone universal .APK
+ *  - Patches 40+ Ad SDKs, Manifest Ad components, Telegram popups, and FLAG_SECURE
  */
 public class ApkRepackerSigner {
 
@@ -85,26 +83,60 @@ public class ApkRepackerSigner {
                 log.onLog("[Single APK] Opening: " + baseApk.getName());
             }
 
-            // 2. Patch binary AndroidManifest.xml (strip split flags + ad components + dev flags)
+            // 1b. Extract original signing certificate if Signature Killer is enabled
+            String origSigBase64 = null;
+            if (options.killSignature) {
+                origSigBase64 = SignatureExtractor.extractBase64Cert(context, baseApk);
+                if (origSigBase64 != null && !origSigBase64.isEmpty()) {
+                    log.onLog("[SigKill] Extracted original X.509 signature (" + origSigBase64.length() + " Base64 chars)");
+                } else {
+                    log.onLog("[SigKill] Warning: original certificate not found — skipping PMS hook");
+                }
+            }
+
+            // Check Pairip warning
+            if (apkHasPairip(baseApk, splitApks)) {
+                log.onLog("[Note] Google Play Integrity (Pairip) detected in this APK. Java PMS + Play Store installer spoof apply hoga; agar phir bhi 'Get from Play' aaye toh native libpairipcore.so check active hai.");
+            }
+
+            // 2. Patch binary AndroidManifest.xml (Anti-Split + Ad cleanup + SigKillApp hook)
             byte[] baseManifestRaw = readZipEntryBytes(baseApk, "AndroidManifest.xml");
             byte[] finalManifest = baseManifestRaw;
+            String targetPkgName = "";
+            String origAppClass = null;
+            boolean sigKillManifestHooked = false;
+
             if (baseManifestRaw != null) {
                 AxmlPatcher.Options axOpts = new AxmlPatcher.Options();
                 axOpts.stripSplitFlags = !splitApks.isEmpty() || options.mergeUniversalApk;
                 axOpts.disableAdComponents = options.disableManifestAds;
                 axOpts.forceAllowBackup = options.forceAllowBackup;
                 axOpts.forceDebuggable = options.forceDebuggable;
+                if (options.killSignature && origSigBase64 != null) {
+                    axOpts.injectApplicationClass = SigKillInjector.PROXY_APP_CLASS;
+                }
 
                 AxmlPatcher.Result axRes = AxmlPatcher.patch(baseManifestRaw, axOpts);
                 finalManifest = axRes.patchedBytes;
+                targetPkgName = axRes.packageName;
+                origAppClass = axRes.originalApplicationClass;
+                sigKillManifestHooked = axRes.applicationHooked;
+
                 if (axRes.modified) {
-                    log.onLog("[Manifest] Patched binary AndroidManifest.xml -> splitFlagsRemoved="
-                            + axRes.splitFlagsRemoved + ", adComponentsRemoved=" + axRes.adComponentsRemoved
-                            + ", flagsModified=" + axRes.manifestFlagsModified);
+                    log.onLog("[Manifest] Patched binary AndroidManifest.xml -> splitFlags="
+                            + axRes.splitFlagsRemoved + ", adComponents=" + axRes.adComponentsRemoved
+                            + ", flags=" + axRes.manifestFlagsModified
+                            + (sigKillManifestHooked ? ", Application -> SigKillApp" : ""));
+                }
+                if (sigKillManifestHooked) {
+                    String origDesc = SigKillInjector.toDescriptorIfCustom(origAppClass);
+                    options.unfinalClassDescriptor = origDesc;
+                    log.onLog("[SigKill] Chaining proxy: SigKillApp -> "
+                            + (origAppClass != null ? origAppClass : "android.app.Application"));
                 }
             }
 
-            // 3. Merge resources.arsc from base + any density/language splits
+            // 3. Merge resources.arsc from base + density/language splits
             byte[] finalArsc = readZipEntryBytes(baseApk, "resources.arsc");
             if (finalArsc != null && !splitApks.isEmpty()) {
                 List<byte[]> splitArscs = new ArrayList<>();
@@ -115,12 +147,12 @@ public class ApkRepackerSigner {
                     }
                 }
                 if (!splitArscs.isEmpty()) {
-                    log.onLog("[Resources] Merging " + splitArscs.size() + " split resources.arsc table(s) into base...");
+                    log.onLog("[Resources] Merging " + splitArscs.size() + " split resources.arsc table(s)...");
                     try {
                         ArscMerger.MergeStats mStats = new ArscMerger.MergeStats();
                         finalArsc = ArscMerger.merge(finalArsc, splitArscs, mStats);
                         log.onLog("[Resources] Merged " + mStats.splitTablesMerged + " tables ("
-                                + mStats.typeChunksAdded + " config chunks, +" + mStats.stringsAppended + " strings)");
+                                + mStats.typeChunksAdded + " configs, +" + mStats.stringsAppended + " strings)");
                     } catch (Exception e) {
                         log.onLog("[Resources] Warning: fallback to base resources.arsc (" + e.getMessage() + ")");
                     }
@@ -132,7 +164,7 @@ public class ApkRepackerSigner {
             int totalStubbedTg = 0;
             int totalNeutralizedStrings = 0;
             int totalFlagSecure = 0;
-            int highestDexIndex = 1;
+            int highestDexIndex = 0;
 
             Set<String> writtenEntries = new HashSet<>();
 
@@ -176,7 +208,8 @@ public class ApkRepackerSigner {
                                     log.onLog("      Patched " + name + ": " + st.stubbedAdMethods
                                             + " ads, " + st.stubbedTelegramPopups + " TG, "
                                             + st.neutralizedStrings + " urls"
-                                            + (st.flagSecureBypassed > 0 ? ", " + st.flagSecureBypassed + " FLAG_SECURE" : ""));
+                                            + (st.flagSecureBypassed > 0 ? ", " + st.flagSecureBypassed + " FLAG_SECURE" : "")
+                                            + (st.unfinaledAppClass ? ", un-finaled App" : ""));
                                 }
                                 writeAlignedFileEntry(zos, cos, name, useDex, false, 0);
                                 rawDex.delete();
@@ -195,7 +228,7 @@ public class ApkRepackerSigner {
                     }
                 }
 
-                // Merge every Split APK's files (lib/*.so, res/*, assets/*, extra dex)
+                // Merge every Split APK's files
                 for (int i = 0; i < splitApks.size(); i++) {
                     File sp = splitApks.get(i);
                     int mergedFiles = 0;
@@ -212,7 +245,7 @@ public class ApkRepackerSigner {
 
                             String targetName = origName;
                             if (isRootDex(origName)) {
-                                highestDexIndex++;
+                                highestDexIndex = Math.max(highestDexIndex, 1) + 1;
                                 targetName = "classes" + highestDexIndex + ".dex";
                                 if (options.anyDexPatchEnabled()) {
                                     File rawDex = new File(workDir, targetName);
@@ -246,13 +279,27 @@ public class ApkRepackerSigner {
                     }
                     log.onLog("   -> Merged " + mergedFiles + " file(s) from " + sp.getName());
                 }
+
+                // 5. Inject customized SigKill PMS Hook DEX as next classesN.dex
+                if (sigKillManifestHooked && origSigBase64 != null) {
+                    int nextDex = highestDexIndex + 1;
+                    String hookDexName = (nextDex <= 1) ? "classes.dex" : ("classes" + nextDex + ".dex");
+                    File hookDexFile = new File(workDir, hookDexName);
+                    SigKillInjector.buildCustomizedHookDex(
+                            context, targetPkgName, origSigBase64, origAppClass, hookDexFile);
+                    writeAlignedFileEntry(zos, cos, hookDexName, hookDexFile, false, 0);
+                    writtenEntries.add(hookDexName);
+                    hookDexFile.delete();
+                    log.onLog("[SigKill] Injected PMS Signature Killer hook as " + hookDexName);
+                }
             }
 
             if (options.anyDexPatchEnabled()) {
                 log.onLog("[Summary] Ad stubs: " + totalStubbedAds
                         + " | TG popups: " + totalStubbedTg
                         + " | URLs: " + totalNeutralizedStrings
-                        + (totalFlagSecure > 0 ? " | FLAG_SECURE: " + totalFlagSecure : ""));
+                        + (totalFlagSecure > 0 ? " | FLAG_SECURE: " + totalFlagSecure : "")
+                        + (sigKillManifestHooked ? " | SigKill: ACTIVE" : ""));
             }
 
             if (options.alignAndSign) {
@@ -267,6 +314,7 @@ public class ApkRepackerSigner {
                     + " (" + FileHelper.formatSize(outputApk.length()) + ")");
             return outputApk;
         } finally {
+            options.unfinalClassDescriptor = null;
             deleteDir(workDir);
         }
     }
@@ -310,6 +358,7 @@ public class ApkRepackerSigner {
 
                 DexAdPatcher.PatchOptions partOpts = new DexAdPatcher.PatchOptions();
                 partOpts.mergeUniversalApk = false;
+                partOpts.killSignature = hasDex && options.killSignature;
                 partOpts.stubAdSdks = hasDex && options.stubAdSdks;
                 partOpts.neutralizeAdUrls = hasDex && options.neutralizeAdUrls;
                 partOpts.removeTelegramPopups = hasDex && options.removeTelegramPopups;
@@ -336,6 +385,7 @@ public class ApkRepackerSigner {
     public static File quickResignOnly(Context context, File inputApk) throws Exception {
         DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
         opts.mergeUniversalApk = false;
+        opts.killSignature = false;
         opts.stubAdSdks = false;
         opts.neutralizeAdUrls = false;
         opts.disableManifestAds = false;
@@ -373,6 +423,22 @@ public class ApkRepackerSigner {
                 .setMinSdkVersion(21)
                 .build();
         signer.sign();
+    }
+
+    private static boolean apkHasPairip(File baseApk, List<File> splits) {
+        List<File> all = new ArrayList<>();
+        all.add(baseApk);
+        if (splits != null) all.addAll(splits);
+        for (File f : all) {
+            try (ZipFile zf = new ZipFile(f)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    String n = en.nextElement().getName().toLowerCase(Locale.US);
+                    if (n.contains("pairip")) return true;
+                }
+            } catch (Exception ignored) {}
+        }
+        return false;
     }
 
     private static List<File> extractApksFromArchive(File archive, File dstDir) throws IOException {

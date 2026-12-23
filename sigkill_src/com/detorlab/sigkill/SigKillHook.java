@@ -1,0 +1,175 @@
+package com.detorlab.sigkill;
+
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Build;
+import android.util.Base64;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+
+/**
+ * Runtime PMS Signature Killer Hook:
+ *  - Intercepts ActivityThread.sPackageManager & ApplicationPackageManager.mPM via IPackageManager Proxy
+ *  - Spoofs PackageInfo.signatures (legacy) and PackageInfo.signingInfo (API 28+)
+ *  - Handles getPackageInfo & getPackageInfoVersioned (Android 13-15)
+ *  - Spoofs checkSignatures -> SIGNATURE_MATCH (0)
+ *  - Spoofs getInstallerPackageName -> com.android.vending (Play Store)
+ */
+public final class SigKillHook {
+
+    private static volatile boolean sStaticHooked = false;
+    private static volatile Object sProxyPm = null;
+
+    private SigKillHook() {}
+
+    public static void installStatic(String targetPkg, String origSigBase64) {
+        if (sStaticHooked) return;
+        if (origSigBase64 == null || origSigBase64.isEmpty() || origSigBase64.startsWith("__DETOR_")) {
+            return;
+        }
+        try {
+            byte[] certBytes = Base64.decode(origSigBase64, Base64.DEFAULT);
+            Signature fakeSig = new Signature(certBytes);
+
+            Class<?> activityThreadClass = Class.forName("android.app.ActivityThread");
+            Method currentAtMethod = activityThreadClass.getDeclaredMethod("currentActivityThread");
+            currentAtMethod.setAccessible(true);
+            Object currentAt = currentAtMethod.invoke(null);
+
+            Field sPmField = activityThreadClass.getDeclaredField("sPackageManager");
+            sPmField.setAccessible(true);
+            Object origPm = sPmField.get(currentAt);
+            if (origPm == null) {
+                Method getPmMethod = activityThreadClass.getDeclaredMethod("getPackageManager");
+                getPmMethod.setAccessible(true);
+                origPm = getPmMethod.invoke(null);
+            }
+            if (origPm == null) return;
+
+            Class<?> iPmInterface = Class.forName("android.content.pm.IPackageManager");
+            Object proxy = Proxy.newProxyInstance(
+                    iPmInterface.getClassLoader(),
+                    new Class<?>[]{iPmInterface},
+                    new PmInvocationHandler(origPm, targetPkg, fakeSig)
+            );
+            sPmField.set(currentAt, proxy);
+            sProxyPm = proxy;
+            sStaticHooked = true;
+        } catch (Throwable ignored) {
+            // Never crash target app if hidden API reflection is restricted
+        }
+    }
+
+    public static void install(Context context, String targetPkg, String origSigBase64) {
+        installStatic(targetPkg, origSigBase64);
+        if (context == null || sProxyPm == null) return;
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm != null) {
+                Field mPmField = findField(pm.getClass(), "mPM");
+                if (mPmField != null) {
+                    mPmField.setAccessible(true);
+                    mPmField.set(pm, sProxyPm);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Field findField(Class<?> cls, String name) {
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try {
+                return cur.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static final class PmInvocationHandler implements InvocationHandler {
+        private final Object basePm;
+        private final String targetPkg;
+        private final Signature fakeSig;
+
+        PmInvocationHandler(Object basePm, String targetPkg, Signature fakeSig) {
+            this.basePm = basePm;
+            this.targetPkg = targetPkg;
+            this.fakeSig = fakeSig;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            String name = method.getName();
+
+            if ("getInstallerPackageName".equals(name)
+                    && args != null && args.length > 0
+                    && targetPkg != null && targetPkg.equals(args[0])) {
+                return "com.android.vending";
+            }
+
+            if ("checkSignatures".equals(name)
+                    && args != null && args.length >= 2
+                    && targetPkg != null
+                    && (targetPkg.equals(args[0]) || targetPkg.equals(args[1]))) {
+                return PackageManager.SIGNATURE_MATCH;
+            }
+
+            Object result = method.invoke(basePm, args);
+
+            if (result instanceof PackageInfo && name.startsWith("getPackageInfo")) {
+                PackageInfo pi = (PackageInfo) result;
+                if (targetPkg == null || targetPkg.isEmpty() || targetPkg.equals(pi.packageName)) {
+                    patchPackageInfo(pi, fakeSig);
+                }
+            }
+            return result;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void patchPackageInfo(PackageInfo pi, Signature fakeSig) {
+        try {
+            if (pi.signatures != null && pi.signatures.length > 0) {
+                pi.signatures = new Signature[]{fakeSig};
+            }
+        } catch (Throwable ignored) {}
+
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                if (pi.signingInfo != null) {
+                    Field detailsField = findField(pi.signingInfo.getClass(), "mSigningDetails");
+                    if (detailsField != null) {
+                        detailsField.setAccessible(true);
+                        Object details = detailsField.get(pi.signingInfo);
+                        if (details != null) {
+                            setSigArrayField(details, "signatures", fakeSig);
+                            setSigArrayField(details, "mSignatures", fakeSig);
+                            setSigArrayField(details, "pastSigningCertificates", fakeSig);
+                            setSigArrayField(details, "mPastSigningCertificates", fakeSig);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void setSigArrayField(Object target, String fieldName, Signature fakeSig) {
+        try {
+            Field f = findField(target.getClass(), fieldName);
+            if (f != null) {
+                f.setAccessible(true);
+                Object cur = f.get(target);
+                if (cur instanceof Signature[] && ((Signature[]) cur).length > 0) {
+                    f.set(target, new Signature[]{fakeSig});
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+}

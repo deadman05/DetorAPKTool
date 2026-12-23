@@ -35,7 +35,7 @@ public class PatcherFragment extends Fragment {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private TextView tvPatchTarget, tvPatchLog, tvPatchSuccessInfo, tvPatchHint;
-    private SwitchMaterial swMergeUniversal, swAdSdks, swAdUrls, swManifestAds, swTelegramPopups;
+    private SwitchMaterial swMergeUniversal, swKillSignature, swAdSdks, swAdUrls, swManifestAds, swTelegramPopups;
     private SwitchMaterial swFlagSecure, swAllowBackup, swDebuggable, swAlignSign;
     private MaterialButton btnRunPatch, btnAntiSplitOnly, btnUninstallOriginal;
     private ProgressBar progressPatch;
@@ -95,6 +95,7 @@ public class PatcherFragment extends Fragment {
         tvPatchHint = v.findViewById(R.id.tvPatchHint);
 
         swMergeUniversal = v.findViewById(R.id.swMergeUniversal);
+        swKillSignature = v.findViewById(R.id.swKillSignature);
         swAdSdks = v.findViewById(R.id.swAdSdks);
         swAdUrls = v.findViewById(R.id.swAdUrls);
         swManifestAds = v.findViewById(R.id.swManifestAds);
@@ -173,6 +174,7 @@ public class PatcherFragment extends Fragment {
         DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
         if (antiSplitOnly) {
             opts.mergeUniversalApk = true;
+            opts.killSignature = swKillSignature.isChecked();
             opts.stubAdSdks = false;
             opts.neutralizeAdUrls = false;
             opts.disableManifestAds = false;
@@ -183,6 +185,7 @@ public class PatcherFragment extends Fragment {
             opts.alignAndSign = true;
         } else {
             opts.mergeUniversalApk = swMergeUniversal.isChecked();
+            opts.killSignature = swKillSignature.isChecked();
             opts.stubAdSdks = swAdSdks.isChecked();
             opts.neutralizeAdUrls = swAdUrls.isChecked();
             opts.disableManifestAds = swManifestAds.isChecked();
@@ -197,7 +200,7 @@ public class PatcherFragment extends Fragment {
         btnAntiSplitOnly.setEnabled(false);
         progressPatch.setVisibility(View.VISIBLE);
         layoutPatchOutput.setVisibility(View.GONE);
-        tvPatchLog.setText("[DetorPatcher v2.0] Starting "
+        tvPatchLog.setText("[DetorPatcher v2.1] Starting "
                 + (antiSplitOnly ? "Anti-Split Universal Merge..." : "Full Patch Pipeline..."));
 
         executor.execute(() -> {

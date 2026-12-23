@@ -5,6 +5,7 @@ import org.jf.dexlib2.DexFileFactory;
 import org.jf.dexlib2.Opcode;
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
+import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.DexFile;
 import org.jf.dexlib2.iface.Method;
 import org.jf.dexlib2.iface.MethodImplementation;
@@ -31,6 +32,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31c;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31i;
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference;
 import org.jf.dexlib2.immutable.value.ImmutableStringEncodedValue;
+import org.jf.dexlib2.rewriter.ClassDefRewriter;
 import org.jf.dexlib2.rewriter.DexRewriter;
 import org.jf.dexlib2.rewriter.EncodedValueRewriter;
 import org.jf.dexlib2.rewriter.InstructionRewriter;
@@ -56,6 +58,7 @@ public class DexAdPatcher {
 
     public static class PatchOptions {
         public boolean mergeUniversalApk = true;
+        public boolean killSignature = true;
         public boolean stubAdSdks = true;
         public boolean neutralizeAdUrls = true;
         public boolean disableManifestAds = true;
@@ -65,8 +68,12 @@ public class DexAdPatcher {
         public boolean forceDebuggable = false;
         public boolean alignAndSign = true;
 
+        // Internal: original Application descriptor to un-final when SigKillApp subclasses it
+        public String unfinalClassDescriptor = null;
+
         public boolean anyDexPatchEnabled() {
-            return stubAdSdks || neutralizeAdUrls || removeTelegramPopups || bypassFlagSecure;
+            return stubAdSdks || neutralizeAdUrls || removeTelegramPopups
+                    || bypassFlagSecure || (unfinalClassDescriptor != null);
         }
     }
 
@@ -75,6 +82,7 @@ public class DexAdPatcher {
         public int stubbedTelegramPopups = 0;
         public int neutralizedStrings = 0;
         public int flagSecureBypassed = 0;
+        public boolean unfinaledAppClass = false;
         public boolean modified = false;
     }
 
@@ -202,12 +210,70 @@ public class DexAdPatcher {
 
         DexRewriter rewriter = new DexRewriter(new RewriterModule() {
             @Override
+            public Rewriter<ClassDef> getClassDefRewriter(Rewriters rewriters) {
+                return new ClassDefRewriter(rewriters) {
+                    @Override
+                    public ClassDef rewrite(ClassDef classDef) {
+                        if (options.unfinalClassDescriptor != null
+                                && options.unfinalClassDescriptor.equals(classDef.getType())) {
+                            int origFlags = classDef.getAccessFlags();
+                            int newFlags = (origFlags & ~AccessFlags.FINAL.getValue()
+                                    & ~AccessFlags.PRIVATE.getValue()
+                                    & ~AccessFlags.PROTECTED.getValue())
+                                    | AccessFlags.PUBLIC.getValue();
+                            if (newFlags != origFlags) {
+                                stats.unfinaledAppClass = true;
+                                stats.modified = true;
+                                final int finalFlags = newFlags;
+                                return new RewrittenClassDef(classDef) {
+                                    @Override
+                                    public int getAccessFlags() {
+                                        return finalFlags;
+                                    }
+                                };
+                            }
+                        }
+                        return super.rewrite(classDef);
+                    }
+                };
+            }
+
+            @Override
             public Rewriter<Method> getMethodRewriter(Rewriters rewriters) {
                 return new MethodRewriter(rewriters) {
                     @Override
                     public Method rewrite(Method method) {
                         MethodImplementation origImpl = method.getImplementation();
                         if (origImpl == null) return super.rewrite(method);
+
+                        // Ensure target original Application's <init>()V & attachBaseContext/onCreate are accessible/non-final
+                        if (options.unfinalClassDescriptor != null
+                                && options.unfinalClassDescriptor.equals(method.getDefiningClass())) {
+                            String mn = method.getName();
+                            if ("<init>".equals(mn) || "attachBaseContext".equals(mn) || "onCreate".equals(mn)) {
+                                int origF = method.getAccessFlags();
+                                int newF = (origF & ~AccessFlags.FINAL.getValue() & ~AccessFlags.PRIVATE.getValue());
+                                if ("<init>".equals(mn) || "onCreate".equals(mn)) {
+                                    newF = (newF & ~AccessFlags.PROTECTED.getValue()) | AccessFlags.PUBLIC.getValue();
+                                } else if (!AccessFlags.PUBLIC.isSet(newF)) {
+                                    newF |= AccessFlags.PROTECTED.getValue();
+                                }
+                                if (newF != origF) {
+                                    stats.modified = true;
+                                    Method base = super.rewrite(method);
+                                    return new ImmutableMethod(
+                                            base.getDefiningClass(),
+                                            base.getName(),
+                                            base.getParameters(),
+                                            base.getReturnType(),
+                                            newF,
+                                            base.getAnnotations(),
+                                            base.getHiddenApiRestrictions(),
+                                            base.getImplementation()
+                                    );
+                                }
+                            }
+                        }
 
                         String mName = method.getName();
                         if (!SAFE_SKIP_METHODS.contains(mName)) {
@@ -248,10 +314,8 @@ public class DexAdPatcher {
                             }
                         }
 
-                        // Standard rewrite first (applies string neutralization inside instructions)
                         Method rewritten = super.rewrite(method);
 
-                        // Surgical FLAG_SECURE (0x2000) screenshot block bypass (same-size opcodes -> zero offset shift)
                         if (options.bypassFlagSecure && rewritten.getImplementation() != null) {
                             MethodImplementation patchedSecure = maybeStripFlagSecure(rewritten.getImplementation(), stats);
                             if (patchedSecure != null) {

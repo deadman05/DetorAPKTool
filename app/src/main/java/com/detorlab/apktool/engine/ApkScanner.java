@@ -193,6 +193,10 @@ public class ApkScanner {
                 } else if (name.startsWith("lib/") && name.endsWith(".so")) {
                     String[] parts = name.split("/");
                     if (parts.length >= 2) report.nativeAbis.add(parts[1]);
+                    if (name.toLowerCase(Locale.US).contains("pairipcore")) {
+                        String w = "PROTECTION: Google Play Integrity (libpairipcore.so) detected — Java Signature Killer bypasses standard checks, lekin Play Integrity server lock aa sakta hai.";
+                        if (!report.suspiciousFindings.contains(w)) report.suspiciousFindings.add(w);
+                    }
                 } else if (name.startsWith("classes") && name.endsWith(".dex") && !name.contains("/")) {
                     report.dexCount++;
                     scanDexStream(zipFile.getInputStream(entry), report);
@@ -246,8 +250,21 @@ public class ApkScanner {
             boolean foundDiscordWebhook = false;
             boolean foundDexLoader = false;
 
+            boolean foundPairip = false;
+            boolean foundPacker = false;
             for (ClassDef classDef : dexFile.getClasses()) {
                 String type = classDef.getType();
+                if (!foundPairip && type.startsWith("Lcom/pairip/")) {
+                    foundPairip = true;
+                    String w = "PROTECTION: Google Play Integrity (com.pairip) detected in DEX.";
+                    if (!report.suspiciousFindings.contains(w)) report.suspiciousFindings.add(w);
+                }
+                if (!foundPacker && (type.startsWith("Lcom/secneo/") || type.startsWith("Lcom/qihoo/")
+                        || type.startsWith("Lcom/tencent/StubShell/") || type.startsWith("Lcom/bangcle/"))) {
+                    foundPacker = true;
+                    String w = "PROTECTION: Commercial APK Packer/Shell detected (" + type + ").";
+                    if (!report.suspiciousFindings.contains(w)) report.suspiciousFindings.add(w);
+                }
                 if (report.dexClassNames.size() < 4000) {
                     String readable = type.startsWith("L") && type.endsWith(";")
                             ? type.substring(1, type.length() - 1).replace('/', '.')

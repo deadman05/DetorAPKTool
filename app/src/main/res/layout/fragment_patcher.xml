@@ -88,7 +88,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Core Ad &amp; Output Engine (v2.0)"
+                android:text="Core Ad, Anti-Split &amp; SigKill Engine (v2.1)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -101,6 +101,16 @@
                 android:checked="true"
                 android:text="Anti-Split Merge -&gt; Single Standalone .APK (Direct install on ANY phone!)"
                 android:textColor="@color/accent_emerald"
+                android:textSize="12sp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swKillSignature"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="true"
+                android:text="Kill Signature Verification (MT-Style PMS Hook + Play Store Installer Spoof)"
+                android:textColor="@color/accent_amber"
                 android:textSize="12sp" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
@@ -343,7 +353,7 @@
             android:padding="12dp"
             android:background="@drawable/bg_terminal"
             android:fontFamily="monospace"
-            android:text="[DetorPatcher v2.0] Ready. Anti-Split outputs universal single .APK for direct install on any phone."
+            android:text="[DetorPatcher v2.1] Ready. Anti-Split outputs universal single .APK for direct install on any phone."
             android:textColor="#A7F3D0"
             android:textSize="11sp"
             android:textIsSelectable="true" />

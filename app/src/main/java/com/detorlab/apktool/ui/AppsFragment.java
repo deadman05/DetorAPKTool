@@ -220,6 +220,7 @@ public class AppsFragment extends Fragment {
                         if (app.isSplitApk) {
                             DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
                             opts.mergeUniversalApk = true;
+                            opts.killSignature = true;
                             opts.stubAdSdks = false;
                             opts.neutralizeAdUrls = false;
                             opts.disableManifestAds = false;

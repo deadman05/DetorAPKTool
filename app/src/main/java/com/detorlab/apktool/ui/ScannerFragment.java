@@ -133,7 +133,7 @@ public class ScannerFragment extends Fragment {
                 + "<b>High-Risk Perms:</b> " + r.highRiskPermissions.size() + "/" + r.allPermissions.size() + "\n"
                 + "<b>SHA-256:</b> <code>" + r.sha256 + "</code>"
                 + "</blockquote>\n"
-                + "<b>Scanned with Detor APK Tool v2.0 • @DetorLab</b>";
+                + "<b>Scanned with Detor APK Tool v2.1 • @DetorLab</b>";
 
         ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
