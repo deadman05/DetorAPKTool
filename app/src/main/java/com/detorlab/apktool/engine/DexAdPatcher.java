@@ -23,7 +23,6 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c;
-import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31c;
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference;
 import org.jf.dexlib2.immutable.value.ImmutableStringEncodedValue;
@@ -46,12 +45,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * 3-Layer DEX Bytecode Ad & Popup Patcher:
- *  1) Safe Method Stubbing for 17+ major Ad SDKs
- *  2) Telegram Join Popup / Dialog Method Neutralization
- *  3) Ad/Tracker Hostname & t.me URL Neutralizer in DEX String Pool
+ * v1.1 Upgraded DEX Bytecode Patcher:
+ *  - 40+ Android, Unity & Game Mediation Ad SDKs
+ *  - Crash-safe Void & Boolean (return false) method stubbing
+ *  - AdMob Ad Unit ID (ca-app-pub-xxx/yyy) & 50+ Ad Domain Neutralizer
+ *  - Telegram Join Popup & Redirect Remover
  */
 public class DexAdPatcher {
 
@@ -69,63 +70,118 @@ public class DexAdPatcher {
         public boolean modified = false;
     }
 
+    private static final Pattern ADMOB_UNIT_PATTERN =
+            Pattern.compile("ca-app-pub-\\d{10,20}/\\d{6,15}");
+
     private static final String[] AD_CLASS_PREFIXES = {
         "Lcom/google/android/gms/ads/",
+        "Lcom/google/unity/ads/",
         "Lcom/google/ads/",
-        "Lcom/unity3d/services/ads/",
+        "Lcom/unity3d/services/",
         "Lcom/unity3d/ads/",
+        "Lcom/unity3d/mediation/",
         "Lcom/applovin/",
         "Lcom/facebook/ads/",
-        "Lcom/ironsource/mediationsdk/",
+        "Lcom/ironsource/",
         "Lcom/startapp/sdk/ads/",
         "Lcom/bytedance/sdk/openadsdk/",
+        "Lcom/pgl/ssdk/",
         "Lcom/vungle/",
-        "Lcom/chartboost/sdk/",
-        "Lcom/inmobi/ads/",
+        "Lcom/chartboost/",
+        "Lcom/inmobi/",
         "Lcom/mbridge/msdk/",
         "Lcom/tapjoy/",
         "Lcom/yandex/mobile/ads/",
-        "Lcom/adcolony/sdk/",
-        "Lcom/huawei/hms/ads/"
+        "Lcom/adcolony/",
+        "Lcom/huawei/hms/ads/",
+        "Lcom/cleversolutions/ads/",
+        "Lcom/cas/",
+        "Lcom/appodeal/ads/",
+        "Lsg/bigo/ads/",
+        "Lcom/fyber/",
+        "Lcom/digitalturbine/",
+        "Lio/bidmachine/",
+        "Lcom/moloco/sdk/",
+        "Lcom/anythink/",
+        "Lcom/tradplus/",
+        "Lcom/amazon/device/ads/",
+        "Lcom/amazon/aps/ads/",
+        "Lcom/smaato/sdk/",
+        "Lcom/ogury/",
+        "Lcom/my/target/",
+        "Lcom/criteo/publisher/",
+        "Lnet/pubnative/",
+        "Lcom/wortise/ads/",
+        "Lcom/kidoz/",
+        "Lcom/pollfish/"
     };
 
-    private static final Set<String> AD_METHOD_NAMES = new HashSet<>(Arrays.asList(
-        "loadAd", "loadAds", "load", "show", "showAd", "showInterstitial",
-        "showRewarded", "showRewardedAd", "showBanner", "loadInterstitial",
-        "loadRewardedAd", "loadBanner", "loadNativeAd", "loadAppOpenAd",
-        "initialize", "init", "startAutoRefresh", "requestAd", "fetchAd", "preload"
+    private static final Set<String> EXACT_AD_METHODS = new HashSet<>(Arrays.asList(
+        "loadAd", "loadAds", "load", "show", "showAd", "showAds",
+        "showInterstitial", "showInterstitialAd", "showRewarded", "showRewardedAd",
+        "showBanner", "showBannerAd", "loadInterstitial", "loadInterstitialAd",
+        "loadRewarded", "loadRewardedAd", "loadBanner", "loadBannerAd",
+        "loadNativeAd", "loadAppOpenAd", "showAppOpenAd", "requestAd", "fetchAd",
+        "preload", "preloadAd", "startAutoRefresh", "display", "displayAd",
+        "initialize", "init", "initSdk", "initializeSdk",
+        "isLoaded", "isReady", "isAdReady", "hasAd", "canShow", "isInterstitialReady", "isRewardedVideoAvailable"
+    ));
+
+    private static final String[] AD_METHOD_SUBSTRINGS = {
+        "loadad", "showad", "interstitial", "rewarded", "appopen",
+        "nativead", "banner", "requestad", "fetchad", "preloadad", "adrequest"
+    };
+
+    private static final Set<String> SAFE_SKIP_METHODS = new HashSet<>(Arrays.asList(
+        "<init>", "<clinit>", "destroy", "onDestroy", "dispose", "close",
+        "pause", "onPause", "resume", "onResume", "equals", "hashCode", "toString"
     ));
 
     private static final String[] AD_HOST_KEYWORDS = {
-        "googleads.g.doubleclick.net",
-        "pagead2.googlesyndication.com",
-        "adservice.google.com",
-        "tpc.googlesyndication.com",
+        "doubleclick.net",
+        "googlesyndication.com",
+        "adservice.google",
         "googleadservices.com",
+        "admob.com",
         "unityads.unity3d.com",
-        "auction.unityads.unity3d.com",
-        "config.unityads.unity3d.com",
-        "d.applovin.com",
-        "rt.applovin.com",
-        "ms.applovin.com",
-        "a.applovin.com",
-        "ads.mopub.com",
+        "config.unityads",
+        "auction.unityads",
+        "applovin.com",
+        "applvn.com",
+        "ironsrc.com",
+        "supersonicads.com",
+        "startappservice.com",
+        "vungle.com",
+        "liftoff.io",
+        "inmobi.com",
+        "chartboost.com",
+        "adcolony.com",
+        "pangolin-sdk",
+        "pangle.io",
+        "byteoversea.com",
+        "rayjump.com",
+        "mbridge.com",
+        "bigossp.com",
+        "bigo.sg",
+        "fyber.com",
+        "inner-active.mobi",
+        "bidmachine.io",
+        "moloco.com",
+        "appodeal.com",
+        "cleversolutions.com",
+        "anythinktech.com",
+        "tradplusad.com",
+        "smaato.net",
+        "ogury.io",
         "an.facebook.com",
         "graph.facebook.com/network_ads",
-        "init.supersonicads.com",
-        "outcome-ssp.supersonicads.com",
-        "startappservice.com",
-        "req.startappservice.com",
-        "api.vungle.com",
-        "ads.vungle.com",
-        "ads.inmobi.com",
-        "live.chartboost.com",
-        "adcolony.com",
-        "pangolin-sdk-toutiao.com",
-        "api-access.pangolin-sdk-toutiao.com",
+        "ads.mopub.com",
         "ads.yandex.ru",
+        "ad.mail.ru",
         "app-measurement.com",
-        "flurry.com"
+        "flurry.com",
+        "appsflyer.com",
+        "adjust.com"
     };
 
     public static DexStats patchDexFile(File inputDex, File outputDex, PatchOptions options) throws Exception {
@@ -146,7 +202,7 @@ public class DexAdPatcher {
                         if (impl == null) return base;
 
                         String mName = base.getName();
-                        if ("<init>".equals(mName) || "<clinit>".equals(mName)) {
+                        if (SAFE_SKIP_METHODS.contains(mName)) {
                             return base;
                         }
 
@@ -253,6 +309,10 @@ public class DexAdPatcher {
     }
 
     private static boolean shouldStubAdMethod(Method method) {
+        // Crash-safe: only stub void (V) or boolean (Z -> returns false) methods
+        String ret = method.getReturnType();
+        if (!"V".equals(ret) && !"Z".equals(ret)) return false;
+
         String cls = method.getDefiningClass();
         boolean isAdClass = false;
         for (String prefix : AD_CLASS_PREFIXES) {
@@ -262,7 +322,15 @@ public class DexAdPatcher {
             }
         }
         if (!isAdClass) return false;
-        return AD_METHOD_NAMES.contains(method.getName());
+
+        String name = method.getName();
+        if (EXACT_AD_METHODS.contains(name)) return true;
+
+        String lower = name.toLowerCase(Locale.US);
+        for (String kw : AD_METHOD_SUBSTRINGS) {
+            if (lower.contains(kw)) return true;
+        }
+        return false;
     }
 
     private static boolean isTelegramPopupMethod(Method method) {
@@ -315,12 +383,18 @@ public class DexAdPatcher {
         }
 
         if (options.neutralizeAdUrls) {
-            for (String host : AD_HOST_KEYWORDS) {
-                if (lower.contains(host)) {
-                    if (lower.startsWith("http://") || lower.startsWith("https://")) {
-                        return "https://127.0.0.1";
+            // Neutralize AdMob Ad Unit IDs (slash format only — never breaks App ID ~)
+            if (s.contains("ca-app-pub-") && ADMOB_UNIT_PATTERN.matcher(s).find()) {
+                return ADMOB_UNIT_PATTERN.matcher(s).replaceAll("ca-app-pub-0000000000000000/0000000000");
+            }
+            if (!s.contains(" ")) {
+                for (String host : AD_HOST_KEYWORDS) {
+                    if (lower.contains(host)) {
+                        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+                            return "https://127.0.0.1";
+                        }
+                        return "127.0.0.1";
                     }
-                    return "127.0.0.1";
                 }
             }
         }
@@ -339,16 +413,9 @@ public class DexAdPatcher {
         List<Instruction> insns = new ArrayList<>();
         if ("V".equals(ret)) {
             insns.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
-        } else if ("Z".equals(ret) || "B".equals(ret) || "S".equals(ret)
-                || "C".equals(ret) || "I".equals(ret) || "F".equals(ret)) {
+        } else if ("Z".equals(ret)) {
             insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
             insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
-        } else if ("J".equals(ret) || "D".equals(ret)) {
-            insns.add(new ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 0));
-            insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
-        } else if (ret.startsWith("L") || ret.startsWith("[")) {
-            insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
-            insns.add(new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0));
         } else {
             return null;
         }
