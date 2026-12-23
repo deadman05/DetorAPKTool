@@ -9,9 +9,13 @@
         android:icon="@drawable/ic_wrench"
         android:title="@string/nav_patcher" />
     <item
-        android:id="@+id/nav_inspector"
-        android:icon="@drawable/ic_code"
-        android:title="@string/nav_inspector" />
+        android:id="@+id/nav_modder"
+        android:icon="@drawable/ic_spark"
+        android:title="@string/nav_modder" />
+    <item
+        android:id="@+id/nav_adshield"
+        android:icon="@drawable/ic_vpn"
+        android:title="@string/nav_adshield" />
     <item
         android:id="@+id/nav_apps"
         android:icon="@drawable/ic_apps"

@@ -87,6 +87,7 @@ public class ScannerFragment extends Fragment {
         MaterialButton btnGoPatcher = v.findViewById(R.id.btnGoPatcher);
         MaterialButton btnVirusTotal = v.findViewById(R.id.btnVirusTotal);
         MaterialButton btnShareTgReport = v.findViewById(R.id.btnShareTgReport);
+        MaterialButton btnOpenInspectorFromScan = v.findViewById(R.id.btnOpenInspectorFromScan);
 
         btnPickApk.setOnClickListener(view -> apkPicker.launch(new String[]{"*/*"}));
 
@@ -104,6 +105,7 @@ public class ScannerFragment extends Fragment {
 
         btnVirusTotal.setOnClickListener(view -> runVirusTotalCheck());
         btnShareTgReport.setOnClickListener(view -> copyTelegramAuditReport());
+        btnOpenInspectorFromScan.setOnClickListener(view -> { if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).openInspector(); });
 
         ScanReport existing = SharedApkState.getLatestReport();
         File currentFile = SharedApkState.getCurrentApkFile();
@@ -133,7 +135,7 @@ public class ScannerFragment extends Fragment {
                 + "<b>High-Risk Perms:</b> " + r.highRiskPermissions.size() + "/" + r.allPermissions.size() + "\n"
                 + "<b>SHA-256:</b> <code>" + r.sha256 + "</code>"
                 + "</blockquote>\n"
-                + "<b>Scanned with Detor APK Tool v2.1 • @DetorLab</b>";
+                + "<b>Scanned with Detor APK Tool v3.0 Pro • @DetorLab</b>";
 
         ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {

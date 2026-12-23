@@ -192,20 +192,43 @@
                         app:cornerRadius="8dp" />
                 </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnShareTgReport"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="38dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Copy Telegram Audit Report"
-                    android:textSize="11sp"
-                    android:textColor="@color/accent_emerald"
-                    app:strokeColor="@color/accent_emerald"
-                    app:icon="@drawable/ic_copy"
-                    app:iconSize="14dp"
-                    app:iconTint="@color/accent_emerald"
-                    app:cornerRadius="8dp" />
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnShareTgReport"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:text="Copy TG Report"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_emerald"
+                        app:strokeColor="@color/accent_emerald"
+                        app:icon="@drawable/ic_copy"
+                        app:iconSize="14dp"
+                        app:iconTint="@color/accent_emerald"
+                        app:cornerRadius="8dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenInspectorFromScan"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="Deep Inspector"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_purple"
+                        app:strokeColor="@color/accent_purple"
+                        app:icon="@drawable/ic_code"
+                        app:iconSize="14dp"
+                        app:iconTint="@color/accent_purple"
+                        app:cornerRadius="8dp" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvVtResult"

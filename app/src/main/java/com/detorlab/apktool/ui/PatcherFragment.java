@@ -36,7 +36,7 @@ public class PatcherFragment extends Fragment {
 
     private TextView tvPatchTarget, tvPatchLog, tvPatchSuccessInfo, tvPatchHint;
     private SwitchMaterial swMergeUniversal, swKillSignature, swAdSdks, swAdUrls, swManifestAds, swTelegramPopups;
-    private SwitchMaterial swFlagSecure, swAllowBackup, swDebuggable, swAlignSign;
+    private SwitchMaterial swSslBypass, swStripAbis, swFlagSecure, swAllowBackup, swDebuggable, swAlignSign;
     private MaterialButton btnRunPatch, btnAntiSplitOnly, btnUninstallOriginal;
     private ProgressBar progressPatch;
     private LinearLayout layoutPatchOutput;
@@ -100,6 +100,8 @@ public class PatcherFragment extends Fragment {
         swAdUrls = v.findViewById(R.id.swAdUrls);
         swManifestAds = v.findViewById(R.id.swManifestAds);
         swTelegramPopups = v.findViewById(R.id.swTelegramPopups);
+        swSslBypass = v.findViewById(R.id.swSslBypass);
+        swStripAbis = v.findViewById(R.id.swStripAbis);
         swFlagSecure = v.findViewById(R.id.swFlagSecure);
         swAllowBackup = v.findViewById(R.id.swAllowBackup);
         swDebuggable = v.findViewById(R.id.swDebuggable);
@@ -179,6 +181,8 @@ public class PatcherFragment extends Fragment {
             opts.neutralizeAdUrls = false;
             opts.disableManifestAds = false;
             opts.removeTelegramPopups = false;
+            opts.bypassSslPinning = false;
+            opts.stripUnusedAbis = false;
             opts.bypassFlagSecure = false;
             opts.forceAllowBackup = false;
             opts.forceDebuggable = false;
@@ -190,6 +194,8 @@ public class PatcherFragment extends Fragment {
             opts.neutralizeAdUrls = swAdUrls.isChecked();
             opts.disableManifestAds = swManifestAds.isChecked();
             opts.removeTelegramPopups = swTelegramPopups.isChecked();
+            opts.bypassSslPinning = swSslBypass.isChecked();
+            opts.stripUnusedAbis = swStripAbis.isChecked();
             opts.bypassFlagSecure = swFlagSecure.isChecked();
             opts.forceAllowBackup = swAllowBackup.isChecked();
             opts.forceDebuggable = swDebuggable.isChecked();
@@ -200,7 +206,7 @@ public class PatcherFragment extends Fragment {
         btnAntiSplitOnly.setEnabled(false);
         progressPatch.setVisibility(View.VISIBLE);
         layoutPatchOutput.setVisibility(View.GONE);
-        tvPatchLog.setText("[DetorPatcher v2.1] Starting "
+        tvPatchLog.setText("[DetorPatcher v3.0 Pro] Starting "
                 + (antiSplitOnly ? "Anti-Split Universal Merge..." : "Full Patch Pipeline..."));
 
         executor.execute(() -> {

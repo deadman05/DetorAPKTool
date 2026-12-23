@@ -6,17 +6,21 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Pure-Java Binary AndroidManifest.xml (AXML) Patcher v2.1:
- *  1) Signature Killer Proxy Injector: replaces or inserts <application android:name="...">
- *     with com.detorlab.sigkill.SigKillApp and appends string cleanly to AXML StringPool
- *  2) Anti-Split Cleanup: removes isSplitRequired, requiredSplitTypes, splitTypes & vending meta-data
- *  3) Manifest Ad Cleanup: removes known Ad SDK <activity>, <service>, <receiver> elements
- *  4) Developer Mods: optionally flips allowBackup / debuggable flags to true
+ * Pure-Java Binary AndroidManifest.xml (AXML) Patcher v3.0:
+ *  - Multi-string pool appending (zero shift of existing string indices)
+ *  - APK Cloner: package rename + auto-expands relative component class names + renames provider authorities
+ *  - Quick Branding Editor: custom android:label (App Name), versionName, versionCode
+ *  - Permission Remover: strips user-selected <uses-permission> tags cleanly
+ *  - SSL Pinning Bypass: strips android:networkSecurityConfig attribute from <application>
+ *  - Signature Killer Proxy Injector: sets <application android:name="com.detorlab.sigkill.SigKillApp">
+ *  - Anti-Split Cleanup & Manifest Ad Component Removal
  */
 public class AxmlPatcher {
 
@@ -25,7 +29,15 @@ public class AxmlPatcher {
         public boolean disableAdComponents = false;
         public boolean forceAllowBackup = false;
         public boolean forceDebuggable = false;
+        public boolean stripNetworkSecurityConfig = false;
         public String injectApplicationClass = null;
+
+        // v3.0 Quick Editor & Cloner fields
+        public String newAppName = null;
+        public String newPackageName = null;
+        public String newVersionName = null;
+        public int newVersionCode = -1;
+        public final Set<String> removePermissions = new HashSet<>();
     }
 
     public static class Result {
@@ -35,14 +47,20 @@ public class AxmlPatcher {
         public boolean applicationHooked = false;
         public int splitFlagsRemoved = 0;
         public int adComponentsRemoved = 0;
+        public int permissionsRemoved = 0;
         public int manifestFlagsModified = 0;
         public boolean modified = false;
     }
 
     private static final int RES_XML_START_NAMESPACE_TYPE = 0x0100;
+    private static final int ATTR_LABEL = 0x01010001;
     private static final int ATTR_NAME = 0x01010003;
     private static final int ATTR_DEBUGGABLE = 0x0101000f;
+    private static final int ATTR_AUTHORITIES = 0x01010018;
+    private static final int ATTR_VERSION_CODE = 0x0101021b;
+    private static final int ATTR_VERSION_NAME = 0x0101021c;
     private static final int ATTR_ALLOW_BACKUP = 0x01010280;
+    private static final int ATTR_NETWORK_SECURITY_CONFIG = 0x01010527;
     private static final int ATTR_IS_SPLIT_REQUIRED = 0x01010591;
     private static final int ATTR_REQUIRED_SPLIT_TYPES = 0x0101064e;
     private static final int ATTR_SPLIT_TYPES = 0x0101064f;
@@ -88,13 +106,17 @@ public class AxmlPatcher {
         int fileType = buf.getShort(0) & 0xFFFF;
         if (fileType != 0x0003) return res;
 
-        // Pass 1: Read string pool, resource map, namespace URI index, package name & original Application class
-        List<String> strings = new ArrayList<>();
+        // Pass 1: Collect string pool, resource map, namespace URI, original package & Application class,
+        // and any relative class names / provider authorities that need rewriting if cloning package!
+        List<String> origStrings = new ArrayList<>();
         int[] resMap = new int[0];
         int stringPoolOff = -1;
         int stringPoolSize = 0;
         int androidNsUriIdx = -1;
         int nameAttrIdx = -1;
+
+        List<String> extraStrings = new ArrayList<>();
+        Map<String, Integer> extraStringMap = new HashMap<>();
 
         int scanOff = 8;
         while (scanOff + 8 <= raw.length) {
@@ -106,7 +128,7 @@ public class AxmlPatcher {
             if (cType == AxmlParser.RES_STRING_POOL_TYPE && stringPoolOff == -1) {
                 stringPoolOff = scanOff;
                 stringPoolSize = cSize;
-                AxmlParser.parseStringPool(raw, buf, scanOff, strings);
+                AxmlParser.parseStringPool(raw, buf, scanOff, origStrings);
             } else if (cType == AxmlParser.RES_XML_RESOURCE_MAP_TYPE) {
                 int count = (cSize - cHdr) / 4;
                 resMap = new int[count];
@@ -116,8 +138,7 @@ public class AxmlPatcher {
                 }
             } else if (cType == RES_XML_START_NAMESPACE_TYPE && cSize >= 24) {
                 int uriIdx = buf.getInt(scanOff + 20);
-                String uriStr = AxmlParser.getString(strings, uriIdx);
-                if ("http://schemas.android.com/apk/res/android".equals(uriStr)) {
+                if ("http://schemas.android.com/apk/res/android".equals(AxmlParser.getString(origStrings, uriIdx))) {
                     androidNsUriIdx = uriIdx;
                 }
             } else if (cType == AxmlParser.RES_XML_START_ELEMENT_TYPE) {
@@ -127,13 +148,13 @@ public class AxmlPatcher {
                 int attrCount = buf.getShort(scanOff + 28) & 0xFFFF;
                 int step = attrSize > 0 ? attrSize : 20;
                 int attrBase = scanOff + cHdr + attrStart;
-                String tagName = AxmlParser.getString(strings, nameIdx);
+                String tagName = AxmlParser.getString(origStrings, nameIdx);
 
                 if ("manifest".equals(tagName)) {
-                    String pkg = findAttrStringValue(raw, buf, strings, attrBase, attrCount, step, "package");
+                    String pkg = findAttrStringValue(raw, buf, origStrings, attrBase, attrCount, step, "package");
                     if (pkg != null) res.packageName = pkg;
                 } else if ("application".equals(tagName)) {
-                    String appName = findAttrByResIdOrName(raw, buf, strings, resMap, attrBase, attrCount, step, ATTR_NAME, "name");
+                    String appName = findAttrByResIdOrName(raw, buf, origStrings, resMap, attrBase, attrCount, step, ATTR_NAME, "name");
                     if (appName != null && !appName.isEmpty()) {
                         res.originalApplicationClass = resolveClassName(res.packageName, appName);
                     }
@@ -142,17 +163,62 @@ public class AxmlPatcher {
             scanOff += cSize;
         }
 
-        // Fallback search for android namespace URI string if namespace chunk wasn't matched
         if (androidNsUriIdx < 0) {
-            for (int i = 0; i < strings.size(); i++) {
-                if ("http://schemas.android.com/apk/res/android".equals(strings.get(i))) {
+            for (int i = 0; i < origStrings.size(); i++) {
+                if ("http://schemas.android.com/apk/res/android".equals(origStrings.get(i))) {
                     androidNsUriIdx = i;
                     break;
                 }
             }
         }
 
-        // Determine if we should inject our SigKillApp into <application android:name>
+        boolean isCloning = opts.newPackageName != null && !opts.newPackageName.trim().isEmpty()
+                && !opts.newPackageName.trim().equals(res.packageName);
+        String targetClonePkg = isCloning ? opts.newPackageName.trim() : null;
+
+        // Pre-scan components when cloning so we know all strings to append to StringPool upfront
+        Map<String, String> cloneRewriteValues = new HashMap<>();
+        if (isCloning) {
+            int pOff = 8;
+            while (pOff + 8 <= raw.length) {
+                int cType = buf.getShort(pOff) & 0xFFFF;
+                int cHdr = buf.getShort(pOff + 2) & 0xFFFF;
+                int cSize = buf.getInt(pOff + 4);
+                if (cSize <= 0 || pOff + cSize > raw.length) break;
+                if (cType == AxmlParser.RES_XML_START_ELEMENT_TYPE) {
+                    int nameIdx = buf.getInt(pOff + 20);
+                    int attrStart = buf.getShort(pOff + 24) & 0xFFFF;
+                    int attrSize = buf.getShort(pOff + 26) & 0xFFFF;
+                    int attrCount = buf.getShort(pOff + 28) & 0xFFFF;
+                    int step = attrSize > 0 ? attrSize : 20;
+                    int attrBase = pOff + cHdr + attrStart;
+                    String tag = AxmlParser.getString(origStrings, nameIdx);
+
+                    if ("activity".equals(tag) || "activity-alias".equals(tag) || "service".equals(tag)
+                            || "receiver".equals(tag) || "provider".equals(tag) || "application".equals(tag)) {
+                        String compName = findAttrByResIdOrName(raw, buf, origStrings, resMap, attrBase, attrCount, step, ATTR_NAME, "name");
+                        if (compName != null && (compName.startsWith(".") || !compName.contains("."))) {
+                            String expanded = resolveClassName(res.packageName, compName);
+                            cloneRewriteValues.put("NAME:" + compName, expanded);
+                            allocExtraString(origStrings.size(), extraStrings, extraStringMap, expanded);
+                        }
+                    }
+                    if ("provider".equals(tag)) {
+                        String auth = findAttrByResIdOrName(raw, buf, origStrings, resMap, attrBase, attrCount, step, ATTR_AUTHORITIES, "authorities");
+                        if (auth != null && !auth.isEmpty()) {
+                            String newAuth = auth.contains(res.packageName)
+                                    ? auth.replace(res.packageName, targetClonePkg)
+                                    : (auth + ".detorclone");
+                            cloneRewriteValues.put("AUTH:" + auth, newAuth);
+                            allocExtraString(origStrings.size(), extraStrings, extraStringMap, newAuth);
+                        }
+                    }
+                }
+                pOff += cSize;
+            }
+            allocExtraString(origStrings.size(), extraStrings, extraStringMap, targetClonePkg);
+        }
+
         boolean doInjectApp = opts.injectApplicationClass != null
                 && !opts.injectApplicationClass.isEmpty()
                 && !opts.injectApplicationClass.equals(res.originalApplicationClass)
@@ -160,18 +226,33 @@ public class AxmlPatcher {
                 && nameAttrIdx >= 0
                 && androidNsUriIdx >= 0;
 
-        int injectedAppClassStrIdx = -1;
+        int injectedAppClassStrIdx = doInjectApp
+                ? allocExtraString(origStrings.size(), extraStrings, extraStringMap, opts.injectApplicationClass)
+                : -1;
+        int newAppNameStrIdx = (opts.newAppName != null && !opts.newAppName.trim().isEmpty())
+                ? allocExtraString(origStrings.size(), extraStrings, extraStringMap, opts.newAppName.trim())
+                : -1;
+        int newVersionNameStrIdx = (opts.newVersionName != null && !opts.newVersionName.trim().isEmpty())
+                ? allocExtraString(origStrings.size(), extraStrings, extraStringMap, opts.newVersionName.trim())
+                : -1;
+        int newPkgStrIdx = isCloning
+                ? allocExtraString(origStrings.size(), extraStrings, extraStringMap, targetClonePkg)
+                : -1;
+
         byte[] rebuiltStringPool = null;
-        if (doInjectApp) {
-            injectedAppClassStrIdx = strings.size();
-            rebuiltStringPool = appendStringToPool(raw, stringPoolOff, stringPoolSize, opts.injectApplicationClass);
+        if (!extraStrings.isEmpty() && stringPoolOff >= 0) {
+            rebuiltStringPool = appendStringsToPool(raw, stringPoolOff, stringPoolSize, extraStrings);
             if (rebuiltStringPool == null) {
                 doInjectApp = false;
+                newAppNameStrIdx = -1;
+                newVersionNameStrIdx = -1;
+                newPkgStrIdx = -1;
+                isCloning = false;
             }
         }
 
         // Pass 2: Rebuild AXML stream
-        ByteArrayOutputStream out = new ByteArrayOutputStream(raw.length + 256);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(raw.length + 1024);
         out.write(raw, 0, 8);
 
         int offset = 8;
@@ -199,12 +280,13 @@ public class AxmlPatcher {
                 int idIdx = buf.getShort(offset + 30) & 0xFFFF;
                 int classIdx = buf.getShort(offset + 32) & 0xFFFF;
                 int styleIdx = buf.getShort(offset + 34) & 0xFFFF;
-                String tagName = AxmlParser.getString(strings, nameIdx);
+                String tagName = AxmlParser.getString(origStrings, nameIdx);
 
                 int step = attrSize > 0 ? attrSize : 20;
                 int attrBase = offset + headerSize + attrStart;
-                String androidNameVal = findAttrStringValue(raw, buf, strings, attrBase, attrCount, step, "name");
+                String androidNameVal = findAttrStringValue(raw, buf, origStrings, attrBase, attrCount, step, "name");
 
+                // Strip split meta-data
                 if (opts.stripSplitFlags && "meta-data".equals(tagName)
                         && androidNameVal != null && SPLIT_META_NAMES.contains(androidNameVal)) {
                     skipElementDepth = 1;
@@ -214,6 +296,18 @@ public class AxmlPatcher {
                     continue;
                 }
 
+                // Strip user-selected permissions
+                if (!opts.removePermissions.isEmpty()
+                        && ("uses-permission".equals(tagName) || "uses-permission-sdk-23".equals(tagName))
+                        && androidNameVal != null && opts.removePermissions.contains(androidNameVal)) {
+                    skipElementDepth = 1;
+                    res.permissionsRemoved++;
+                    res.modified = true;
+                    offset += chunkSize;
+                    continue;
+                }
+
+                // Strip Ad components
                 if (opts.disableAdComponents
                         && ("activity".equals(tagName) || "service".equals(tagName) || "receiver".equals(tagName))
                         && androidNameVal != null && isAdComponent(androidNameVal)) {
@@ -224,12 +318,18 @@ public class AxmlPatcher {
                     continue;
                 }
 
-                if ("manifest".equals(tagName) || "application".equals(tagName)) {
+                boolean needsRebuild = "manifest".equals(tagName) || "application".equals(tagName)
+                        || (isCloning && ("activity".equals(tagName) || "activity-alias".equals(tagName)
+                        || "service".equals(tagName) || "receiver".equals(tagName) || "provider".equals(tagName)));
+
+                if (needsRebuild) {
                     byte[] rebuilt = rebuildStartElement(
                             raw, buf, offset, headerSize, chunkSize, attrStart, step, attrCount,
-                            idIdx, classIdx, styleIdx, strings, resMap, tagName, opts, res,
+                            idIdx, classIdx, styleIdx, origStrings, resMap, tagName, opts, res,
                             doInjectApp && "application".equals(tagName),
-                            androidNsUriIdx, nameAttrIdx, injectedAppClassStrIdx);
+                            androidNsUriIdx, nameAttrIdx, injectedAppClassStrIdx,
+                            newAppNameStrIdx, newVersionNameStrIdx, newPkgStrIdx,
+                            isCloning, cloneRewriteValues, extraStringMap);
                     out.write(rebuilt, 0, rebuilt.length);
                 } else {
                     out.write(raw, offset, chunkSize);
@@ -258,27 +358,22 @@ public class AxmlPatcher {
         return res;
     }
 
+    private static int allocExtraString(int baseSize, List<String> extraList, Map<String, Integer> map, String val) {
+        Integer existing = map.get(val);
+        if (existing != null) return existing;
+        int idx = baseSize + extraList.size();
+        extraList.add(val);
+        map.put(val, idx);
+        return idx;
+    }
+
     private static byte[] rebuildStartElement(
-            byte[] raw,
-            ByteBuffer buf,
-            int offset,
-            int headerSize,
-            int chunkSize,
-            int attrStart,
-            int step,
-            int attrCount,
-            int idIdx,
-            int classIdx,
-            int styleIdx,
-            List<String> strings,
-            int[] resMap,
-            String tagName,
-            Options opts,
-            Result res,
-            boolean injectAppName,
-            int androidNsUriIdx,
-            int nameAttrIdx,
-            int injectedAppClassStrIdx
+            byte[] raw, ByteBuffer buf, int offset, int headerSize, int chunkSize,
+            int attrStart, int step, int attrCount, int idIdx, int classIdx, int styleIdx,
+            List<String> origStrings, int[] resMap, String tagName, Options opts, Result res,
+            boolean injectAppName, int androidNsUriIdx, int nameAttrIdx, int injectedAppClassStrIdx,
+            int newAppNameStrIdx, int newVersionNameStrIdx, int newPkgStrIdx,
+            boolean isCloning, Map<String, String> cloneRewrites, Map<String, Integer> extraStringMap
     ) {
         int attrBase = offset + headerSize + attrStart;
         List<byte[]> keptAttrs = new ArrayList<>();
@@ -294,8 +389,10 @@ public class AxmlPatcher {
 
             int attrNameIdx = buf.getInt(pos + 4);
             int resId = (attrNameIdx >= 0 && attrNameIdx < resMap.length) ? resMap[attrNameIdx] : 0;
-            String attrName = AxmlParser.getString(strings, attrNameIdx);
+            String attrName = AxmlParser.getString(origStrings, attrNameIdx);
+            int rawValIdx = buf.getInt(pos + 8);
             int valueType = buf.get(pos + 15) & 0xFF;
+            int valueData = buf.getInt(pos + 16);
 
             boolean removeThis = false;
             if (opts.stripSplitFlags) {
@@ -304,6 +401,13 @@ public class AxmlPatcher {
                         || resId == ATTR_SPLIT_TYPES || "splitTypes".equals(attrName)) {
                     removeThis = true;
                     res.splitFlagsRemoved++;
+                    res.modified = true;
+                }
+            }
+            if (!removeThis && opts.stripNetworkSecurityConfig && "application".equals(tagName)) {
+                if (resId == ATTR_NETWORK_SECURITY_CONFIG || "networkSecurityConfig".equals(attrName)) {
+                    removeThis = true;
+                    res.manifestFlagsModified++;
                     res.modified = true;
                 }
             }
@@ -322,24 +426,67 @@ public class AxmlPatcher {
             byte[] attrCopy = Arrays.copyOfRange(raw, pos, pos + step);
             ByteBuffer ab = ByteBuffer.wrap(attrCopy).order(ByteOrder.LITTLE_ENDIAN);
 
-            if (injectAppName && (resId == ATTR_NAME || "name".equals(attrName))) {
-                ab.putInt(8, injectedAppClassStrIdx);
-                ab.putShort(12, (short) 8);
-                ab.put(14, (byte) 0);
-                ab.put(15, (byte) 0x03);
-                ab.putInt(16, injectedAppClassStrIdx);
-                replacedExistingAppName = true;
-                res.applicationHooked = true;
-                res.modified = true;
-            } else if ("application".equals(tagName) && valueType == 0x12) {
-                if (opts.forceAllowBackup && (resId == ATTR_ALLOW_BACKUP || "allowBackup".equals(attrName))) {
-                    ab.putInt(16, -1);
+            if ("manifest".equals(tagName)) {
+                if (newPkgStrIdx >= 0 && "package".equals(attrName)) {
+                    setStringAttr(ab, newPkgStrIdx);
                     res.manifestFlagsModified++;
                     res.modified = true;
-                } else if (opts.forceDebuggable && (resId == ATTR_DEBUGGABLE || "debuggable".equals(attrName))) {
-                    ab.putInt(16, -1);
+                } else if (newVersionNameStrIdx >= 0 && (resId == ATTR_VERSION_NAME || "versionName".equals(attrName))) {
+                    setStringAttr(ab, newVersionNameStrIdx);
                     res.manifestFlagsModified++;
                     res.modified = true;
+                } else if (opts.newVersionCode > 0 && (resId == ATTR_VERSION_CODE || "versionCode".equals(attrName))) {
+                    ab.putInt(8, -1);
+                    ab.putShort(12, (short) 8);
+                    ab.put(14, (byte) 0);
+                    ab.put(15, (byte) 0x10);
+                    ab.putInt(16, opts.newVersionCode);
+                    res.manifestFlagsModified++;
+                    res.modified = true;
+                }
+            } else if ("application".equals(tagName)) {
+                if (injectAppName && (resId == ATTR_NAME || "name".equals(attrName))) {
+                    setStringAttr(ab, injectedAppClassStrIdx);
+                    replacedExistingAppName = true;
+                    res.applicationHooked = true;
+                    res.modified = true;
+                } else if (newAppNameStrIdx >= 0 && (resId == ATTR_LABEL || "label".equals(attrName))) {
+                    setStringAttr(ab, newAppNameStrIdx);
+                    res.manifestFlagsModified++;
+                    res.modified = true;
+                } else if (valueType == 0x12) {
+                    if (opts.forceAllowBackup && (resId == ATTR_ALLOW_BACKUP || "allowBackup".equals(attrName))) {
+                        ab.putInt(16, -1);
+                        res.manifestFlagsModified++;
+                        res.modified = true;
+                    } else if (opts.forceDebuggable && (resId == ATTR_DEBUGGABLE || "debuggable".equals(attrName))) {
+                        ab.putInt(16, -1);
+                        res.manifestFlagsModified++;
+                        res.modified = true;
+                    }
+                } else if (isCloning && (resId == ATTR_NAME || "name".equals(attrName))) {
+                    String origVal = AxmlParser.decodeAttrValue(origStrings, rawValIdx, valueType, valueData);
+                    String expanded = cloneRewrites.get("NAME:" + origVal);
+                    if (expanded != null && extraStringMap.containsKey(expanded)) {
+                        setStringAttr(ab, extraStringMap.get(expanded));
+                        res.modified = true;
+                    }
+                }
+            } else if (isCloning) {
+                if (resId == ATTR_NAME || "name".equals(attrName)) {
+                    String origVal = AxmlParser.decodeAttrValue(origStrings, rawValIdx, valueType, valueData);
+                    String expanded = cloneRewrites.get("NAME:" + origVal);
+                    if (expanded != null && extraStringMap.containsKey(expanded)) {
+                        setStringAttr(ab, extraStringMap.get(expanded));
+                        res.modified = true;
+                    }
+                } else if ("provider".equals(tagName) && (resId == ATTR_AUTHORITIES || "authorities".equals(attrName))) {
+                    String origVal = AxmlParser.decodeAttrValue(origStrings, rawValIdx, valueType, valueData);
+                    String newAuth = cloneRewrites.get("AUTH:" + origVal);
+                    if (newAuth != null && extraStringMap.containsKey(newAuth)) {
+                        setStringAttr(ab, extraStringMap.get(newAuth));
+                        res.modified = true;
+                    }
                 }
             }
 
@@ -347,17 +494,12 @@ public class AxmlPatcher {
             keptResIds.add(resId);
         }
 
-        // Insert android:name="com.detorlab.sigkill.SigKillApp" in sorted resId order if missing
         if (injectAppName && !replacedExistingAppName && step >= 20) {
             byte[] newAttr = new byte[step];
             ByteBuffer nb = ByteBuffer.wrap(newAttr).order(ByteOrder.LITTLE_ENDIAN);
             nb.putInt(0, androidNsUriIdx);
             nb.putInt(4, nameAttrIdx);
-            nb.putInt(8, injectedAppClassStrIdx);
-            nb.putShort(12, (short) 8);
-            nb.put(14, (byte) 0);
-            nb.put(15, (byte) 0x03);
-            nb.putInt(16, injectedAppClassStrIdx);
+            setStringAttr(nb, injectedAppClassStrIdx);
 
             int insertIdx = keptAttrs.size();
             for (int i = 0; i < keptResIds.size(); i++) {
@@ -390,9 +532,7 @@ public class AxmlPatcher {
             System.arraycopy(a, 0, rebuilt, writePos, a.length);
             writePos += a.length;
         }
-        if (tailLen > 0) {
-            System.arraycopy(raw, tailStart, rebuilt, writePos, tailLen);
-        }
+        if (tailLen > 0) System.arraycopy(raw, tailStart, rebuilt, writePos, tailLen);
 
         ByteBuffer rb = ByteBuffer.wrap(rebuilt).order(ByteOrder.LITTLE_ENDIAN);
         rb.putInt(4, newSize);
@@ -403,7 +543,15 @@ public class AxmlPatcher {
         return rebuilt;
     }
 
-    private static byte[] appendStringToPool(byte[] raw, int offset, int chunkSize, String extra) {
+    private static void setStringAttr(ByteBuffer ab, int strIdx) {
+        ab.putInt(8, strIdx);
+        ab.putShort(12, (short) 8);
+        ab.put(14, (byte) 0);
+        ab.put(15, (byte) 0x03);
+        ab.putInt(16, strIdx);
+    }
+
+    private static byte[] appendStringsToPool(byte[] raw, int offset, int chunkSize, List<String> extras) {
         try {
             ByteBuffer buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
             int headerSize = buf.getShort(offset + 2) & 0xFFFF;
@@ -431,38 +579,44 @@ public class AxmlPatcher {
                     ? Arrays.copyOfRange(raw, offset + stylesStart, offset + chunkSize)
                     : new byte[0];
 
-            ByteArrayOutputStream encodedExtra = new ByteArrayOutputStream();
-            if (isUtf8) {
-                int u16Len = extra.length();
-                byte[] u8 = extra.getBytes(StandardCharsets.UTF_8);
-                int u8Len = u8.length;
-                if (u16Len > 0x7F) {
-                    encodedExtra.write(((u16Len >> 8) & 0x7F) | 0x80);
-                    encodedExtra.write(u16Len & 0xFF);
+            ByteArrayOutputStream encodedExtras = new ByteArrayOutputStream();
+            int[] extraOffsets = new int[extras.size()];
+            for (int i = 0; i < extras.size(); i++) {
+                extraOffsets[i] = baseStrBlock.length + encodedExtras.size();
+                String extra = extras.get(i);
+                if (extra == null) extra = "";
+                if (isUtf8) {
+                    int u16Len = extra.length();
+                    byte[] u8 = extra.getBytes(StandardCharsets.UTF_8);
+                    int u8Len = u8.length;
+                    if (u16Len > 0x7F) {
+                        encodedExtras.write(((u16Len >> 8) & 0x7F) | 0x80);
+                        encodedExtras.write(u16Len & 0xFF);
+                    } else {
+                        encodedExtras.write(u16Len);
+                    }
+                    if (u8Len > 0x7F) {
+                        encodedExtras.write(((u8Len >> 8) & 0x7F) | 0x80);
+                        encodedExtras.write(u8Len & 0xFF);
+                    } else {
+                        encodedExtras.write(u8Len);
+                    }
+                    encodedExtras.write(u8, 0, u8.length);
+                    encodedExtras.write(0);
                 } else {
-                    encodedExtra.write(u16Len);
+                    int charLen = extra.length();
+                    encodedExtras.write(charLen & 0xFF);
+                    encodedExtras.write((charLen >> 8) & 0xFF);
+                    byte[] u16 = extra.getBytes(StandardCharsets.UTF_16LE);
+                    encodedExtras.write(u16, 0, u16.length);
+                    encodedExtras.write(0);
+                    encodedExtras.write(0);
                 }
-                if (u8Len > 0x7F) {
-                    encodedExtra.write(((u8Len >> 8) & 0x7F) | 0x80);
-                    encodedExtra.write(u8Len & 0xFF);
-                } else {
-                    encodedExtra.write(u8Len);
-                }
-                encodedExtra.write(u8, 0, u8.length);
-                encodedExtra.write(0);
-            } else {
-                int charLen = extra.length();
-                encodedExtra.write(charLen & 0xFF);
-                encodedExtra.write((charLen >> 8) & 0xFF);
-                byte[] u16 = extra.getBytes(StandardCharsets.UTF_16LE);
-                encodedExtra.write(u16, 0, u16.length);
-                encodedExtra.write(0);
-                encodedExtra.write(0);
             }
-            byte[] extraBytes = encodedExtra.toByteArray();
+            byte[] extraBytes = encodedExtras.toByteArray();
 
-            int newStringCount = stringCount + 1;
-            int newFlags = flags & ~1; // Clear SORTED_FLAG
+            int newStringCount = stringCount + extras.size();
+            int newFlags = flags & ~1;
             int newStringsStart = headerSize + (newStringCount + styleCount) * 4;
             int rawStrTotal = baseStrBlock.length + extraBytes.length;
             int strPad = (4 - (rawStrTotal % 4)) % 4;
@@ -486,7 +640,7 @@ public class AxmlPatcher {
 
             ByteBuffer offBuf = ByteBuffer.allocate((newStringCount + styleCount) * 4).order(ByteOrder.LITTLE_ENDIAN);
             for (int o : stringOffsets) offBuf.putInt(o);
-            offBuf.putInt(baseStrBlock.length); // New string offset
+            for (int o : extraOffsets) offBuf.putInt(o);
             for (int o : styleOffsets) offBuf.putInt(o);
             out.write(offBuf.array(), 0, offBuf.capacity());
 

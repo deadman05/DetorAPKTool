@@ -1,13 +1,25 @@
-# Detor APK Tool v2.1
+# Detor APK Tool v3.0 Pro
 
-All-in-one Android MT-Style Signature Killer (PMS Hook), Universal Anti-Split Merger, Ad & Telegram Popup Remover, Binary Manifest Patcher, `FLAG_SECURE` Bypass, Custom Keystore Manager & Deep APK Inspector.
+Complete All-in-One Android APK Security, Modding, Cloning, Anti-Split & AdShield Suite.
 
 Built by **@iTsDetor** | **@DetorLab**
 
-## What's New in v2.1
-- **MT Manager-Style Signature Killer (PMS Hook):**
-  - Automatically extracts the target APK's original X.509 signing certificate before patching.
-  - Injects a customized `SigKillApp` proxy DEX (`classesN.dex`) chained to the app's original `Application` class (automatically un-finaling the original class if needed) and updates binary `AndroidManifest.xml` (`<application android:name>`).
-  - Hooks `ActivityThread.sPackageManager` & `ApplicationPackageManager.mPM` via dynamic `IPackageManager` Proxy to spoof `PackageInfo.signatures`, API 28+ `SigningInfo`, `getPackageInfoVersioned` (Android 13–15), `checkSignatures` -> `SIGNATURE_MATCH`, and `getInstallerPackageName` -> `com.android.vending` (Play Store).
-- **Pairip & Commercial Packer Detector:** Scanner & Patcher detect Google Play Integrity (`com.pairip` / `libpairipcore.so`) and commercial shells (`SecNeo`, `Qihoo`, `Tencent`, `Bangcle`).
-- **Same Permanent Release Keystore:** Installs cleanly right over v1.1 / v1.2 / v2.0 without uninstalling.
+## Complete Feature Suite (v3.0 Pro)
+1. **Smart Currency, Free-Shop & Pro/VIP Modder (`Modder` Tab):**
+   - Scans Java/Kotlin DEX classes for Currency getters (`getCoins`, `getDiamonds`, `getGems` -> `9,999,999`), Free-Shopping spenders (`spendCoins` -> no-deduct / `hasEnough` -> `true`), and Pro/VIP/AdFree booleans (`isPro`, `isPremium`, `isVip`, `isSubscribed` -> `true`) with selectable checkboxes.
+   - **Asset JSON/XML Shop Price Modder:** Zero Shop Prices (`price`/`cost` -> `0`) and 10x Level Rewards in offline game configs.
+   - **Unity IL2CPP Metadata Inspector:** Detects `libil2cpp.so` + `global-metadata.dat` and lists currency/unlock symbols.
+2. **Quick APK Editor & Cloner (`Modder -> Quick Editor`):**
+   - Edit App Name, Version Name/Code, Package ID (Clone for dual-install with automatic relative class expansion & provider authority renaming), and replace App Icon from gallery PNG/JPG.
+   - **Permission Remover:** Checkbox selector to strip unwanted `<uses-permission>` entries from binary `AndroidManifest.xml`.
+   - **MT-Style DEX String Search & Replace:** Replace watermarks, URLs, or hardcoded strings across all DEX files.
+3. **Original vs Mod APK Diff Checker (`Modder -> APK Diff`):**
+   - Compares any 2 APKs side-by-side: Signing certificate match/tamper check, added/removed permissions, newly injected Telegram links/Ad SDKs, and modified `.dex`/`.so`/asset files.
+4. **Universal Anti-Split Merger + MT-Style Signature Killer (`Patcher` Tab):**
+   - Merges Split APKs (`base.apk` + `split_config.*.apk` / `.apks`/`.xapk`/`.apkm`) into **ONE single standalone `.APK`** installable on any phone.
+   - Injects `SigKillApp` PMS Hook + Play Store installer spoof.
+   - 40+ Ad SDK stubber, Binary Manifest Ad component remover, Telegram popup remover, **SSL Pinning Bypass**, `FLAG_SECURE` screenshot bypass, **APK Bloat Cleaner** (strips non-arm64 ABIs & debug junk), and Dev Manifest flags.
+5. **Pairip-Proof Per-App Local VPN Ad Blocker (`AdShield` Tab):**
+   - DNS-only local `VpnService` (zero root, zero TCP slowdown) with 150+ Ad/Tracker domains, per-app game selector, custom domain blocker, and live blocked log — blocks ads even on Google Play Integrity (`Pairip`) games without modifying or re-signing the APK!
+6. **Deep Security Scanner & MT-Style Inspector:**
+   - 0–100 Safety Score, VirusTotal v3 check, Pairip/Packer detection, 1-tap Telegram HTML Audit Report, Custom Keystore Importer (`.p12`/`.jks`/`.bks`), and searchable Manifest/Files/URLs/DEX explorer.

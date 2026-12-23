@@ -15,8 +15,10 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
 
+import com.detorlab.apktool.ui.AdShieldFragment;
 import com.detorlab.apktool.ui.AppsFragment;
 import com.detorlab.apktool.ui.InspectorFragment;
+import com.detorlab.apktool.ui.ModEditorFragment;
 import com.detorlab.apktool.ui.PatcherFragment;
 import com.detorlab.apktool.ui.ScannerFragment;
 import com.detorlab.apktool.util.FileHelper;
@@ -49,11 +51,13 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         bottomNav = findViewById(R.id.bottomNav);
-        ImageButton btnSettings = findViewById(R.id.btnSettings);
+        ImageButton btnInspectorTop = findViewById(R.id.btnInspectorTop);
         ImageButton btnKeystore = findViewById(R.id.btnKeystore);
+        ImageButton btnSettings = findViewById(R.id.btnSettings);
 
-        btnSettings.setOnClickListener(v -> showSettingsDialog());
+        btnInspectorTop.setOnClickListener(v -> openInspector());
         btnKeystore.setOnClickListener(v -> showKeystoreDialog());
+        btnSettings.setOnClickListener(v -> showSettingsDialog());
 
         bottomNav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
@@ -63,8 +67,11 @@ public class MainActivity extends AppCompatActivity {
             } else if (id == R.id.nav_patcher) {
                 loadFragment(new PatcherFragment());
                 return true;
-            } else if (id == R.id.nav_inspector) {
-                loadFragment(new InspectorFragment());
+            } else if (id == R.id.nav_modder) {
+                loadFragment(new ModEditorFragment());
+                return true;
+            } else if (id == R.id.nav_adshield) {
+                loadFragment(new AdShieldFragment());
                 return true;
             } else if (id == R.id.nav_apps) {
                 loadFragment(new AppsFragment());
@@ -80,6 +87,10 @@ public class MainActivity extends AppCompatActivity {
 
     public void switchToTab(int menuItemId) {
         if (bottomNav != null) bottomNav.setSelectedItemId(menuItemId);
+    }
+
+    public void openInspector() {
+        loadFragment(new InspectorFragment());
     }
 
     private void loadFragment(Fragment fragment) {
@@ -166,7 +177,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView credit = new TextView(this);
         credit.setPadding(0, 28, 0, 0);
-        credit.setText("Detor APK Tool v2.1\nDeveloped by @iTsDetor | @DetorLab\nMT-Style Signature Killer (PMS Hook) • Universal Anti-Split • Ad & Manifest Patcher • Custom Keystore");
+        credit.setText("Detor APK Tool v3.0 Pro\nDeveloped by @iTsDetor | @DetorLab\nAnti-Split • SigKill • Coins/Pro Modder • Cloner • Diff • SSL Bypass • AdShield VPN");
         credit.setTextSize(12f);
         layout.addView(credit);
 
