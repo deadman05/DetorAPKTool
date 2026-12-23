@@ -86,7 +86,7 @@ public class ScannerFragment extends Fragment {
         MaterialButton btnVirusTotal = v.findViewById(R.id.btnVirusTotal);
 
         btnPickApk.setOnClickListener(view -> apkPicker.launch(new String[]{
-                "application/vnd.android.package-archive", "application/octet-stream", "*/*"
+                "*/*"
         }));
 
         btnPickInstalled.setOnClickListener(view -> {
@@ -151,8 +151,9 @@ public class ScannerFragment extends Fragment {
         layoutReport.setVisibility(View.VISIBLE);
         tvVtResult.setVisibility(View.GONE);
 
-        tvAppTitle.setText(r.displayName);
-        tvAppMeta.setText(r.packageName + " • v" + r.versionName + " • " + FileHelper.formatSize(r.fileSizeBytes));
+        String splitBadge = SharedApkState.isSplitTarget() ? " [Split Bundle]" : "";
+        tvAppTitle.setText(r.displayName + splitBadge);
+        tvAppMeta.setText(r.packageName + " • v" + r.versionName + " • " + FileHelper.formatSize(SharedApkState.getTotalTargetBytes()));
         tvScoreValue.setText(r.safetyScore + "/100");
         tvScoreLabel.setText(r.riskLevel);
 
@@ -213,7 +214,7 @@ public class ScannerFragment extends Fragment {
         }
         tvPermissionsBody.setText(permSb.toString().trim());
 
-        String abis = r.nativeAbis.isEmpty() ? "Pure Java/Kotlin (No native .so)" : String.join(", ", r.nativeAbis);
+        String abis = r.nativeAbis.isEmpty() ? "Split/Java (check native split)" : String.join(", ", r.nativeAbis);
         String sigText = "SDK: min=" + r.minSdk + ", target=" + r.targetSdk
                 + " | DEX Files: " + r.dexCount + "\n"
                 + "Native ABIs: " + abis + "\n"

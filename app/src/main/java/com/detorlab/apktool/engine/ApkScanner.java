@@ -7,6 +7,7 @@ import android.content.pm.Signature;
 
 import com.detorlab.apktool.model.ApkEntryInfo;
 import com.detorlab.apktool.model.ScanReport;
+import com.detorlab.apktool.util.FileHelper;
 
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
@@ -23,7 +24,9 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -102,7 +105,64 @@ public class ApkScanner {
         HIGH_RISK_PERMISSIONS.put("android.permission.RECEIVE_BOOT_COMPLETED", "Phone restart par automatically background mein start hota hai");
     }
 
-    public static ScanReport scan(Context context, File apkFile) throws Exception {
+    public static ScanReport scan(Context context, File inputFile) throws Exception {
+        File apkToScan = inputFile;
+        File tempBase = null;
+
+        // If user picked a .apks / .xapk / .apkm bundle, extract its base APK temporarily for scanning
+        if (FileHelper.isBundleExtension(inputFile.getName())) {
+            tempBase = extractBaseApkFromBundle(context, inputFile);
+            if (tempBase != null) {
+                apkToScan = tempBase;
+            }
+        }
+
+        try {
+            ScanReport report = scanSingleApk(context, apkToScan);
+            report.apkFile = inputFile;
+            if (tempBase != null) {
+                report.fileSizeBytes = inputFile.length();
+                if (report.displayName.equals(tempBase.getName())) {
+                    report.displayName = inputFile.getName();
+                }
+            }
+            return report;
+        } finally {
+            if (tempBase != null && tempBase.exists()) {
+                tempBase.delete();
+            }
+        }
+    }
+
+    private static File extractBaseApkFromBundle(Context context, File bundleFile) throws Exception {
+        try (ZipFile zf = new ZipFile(bundleFile)) {
+            ZipEntry best = null;
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                String n = e.getName().toLowerCase(Locale.US);
+                if (e.isDirectory() || n.startsWith("__macosx/") || !n.endsWith(".apk")) continue;
+                if (n.equals("base.apk") || n.endsWith("/base.apk")) {
+                    best = e;
+                    break;
+                }
+                if (best == null || (!n.contains("config.") && !n.contains("split_"))) {
+                    best = e;
+                }
+            }
+            if (best == null) return null;
+            File out = new File(context.getCacheDir(), "scan_base_" + System.currentTimeMillis() + ".apk");
+            try (InputStream is = zf.getInputStream(best);
+                 OutputStream os = new FileOutputStream(out)) {
+                byte[] buf = new byte[65536];
+                int len;
+                while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
+            }
+            return out;
+        }
+    }
+
+    private static ScanReport scanSingleApk(Context context, File apkFile) throws Exception {
         ScanReport report = new ScanReport();
         report.apkFile = apkFile;
         report.displayName = apkFile.getName();
@@ -140,7 +200,7 @@ public class ApkScanner {
                 } else if (name.startsWith("lib/") && name.endsWith(".so")) {
                     String[] parts = name.split("/");
                     if (parts.length >= 2) report.nativeAbis.add(parts[1]);
-                } else if (name.startsWith("classes") && name.endsWith(".dex")) {
+                } else if (name.startsWith("classes") && name.endsWith(".dex") && !name.contains("/")) {
                     report.dexCount++;
                     scanDexStream(zipFile.getInputStream(entry), report);
                 }
@@ -292,7 +352,7 @@ public class ApkScanner {
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
         MessageDigest md5 = MessageDigest.getInstance("MD5");
         try (InputStream is = new FileInputStream(file)) {
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[32768];
             int len;
             while ((len = is.read(buf)) > 0) {
                 sha256.update(buf, 0, len);

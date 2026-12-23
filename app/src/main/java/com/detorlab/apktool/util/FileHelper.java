@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -35,7 +36,7 @@ public class FileHelper {
         try (InputStream is = context.getContentResolver().openInputStream(uri);
              OutputStream os = new FileOutputStream(out)) {
             if (is == null) throw new IOException("Cannot open selected file");
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[65536];
             int len;
             while ((len = is.read(buf)) > 0) {
                 os.write(buf, 0, len);
@@ -66,18 +67,21 @@ public class FileHelper {
 
     public static String saveToDownloads(Context context, File sourceFile, String outFileName, String subFolder) throws IOException {
         String cleanName = outFileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        boolean isSingleApk = cleanName.toLowerCase(Locale.US).endsWith(".apk");
+        String mimeType = isSingleApk ? "application/vnd.android.package-archive" : "application/octet-stream";
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentResolver resolver = context.getContentResolver();
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, cleanName);
-            values.put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive");
+            values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
             values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DetorAPKTool/" + subFolder);
             Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new IOException("MediaStore insert failed");
             try (InputStream is = new FileInputStream(sourceFile);
                  OutputStream os = resolver.openOutputStream(uri)) {
                 if (os == null) throw new IOException("Cannot write to Downloads");
-                byte[] buf = new byte[16384];
+                byte[] buf = new byte[65536];
                 int len;
                 while ((len = is.read(buf)) > 0) {
                     os.write(buf, 0, len);
@@ -90,7 +94,7 @@ public class FileHelper {
             File dest = new File(dir, cleanName);
             try (InputStream is = new FileInputStream(sourceFile);
                  OutputStream os = new FileOutputStream(dest)) {
-                byte[] buf = new byte[16384];
+                byte[] buf = new byte[65536];
                 int len;
                 while ((len = is.read(buf)) > 0) {
                     os.write(buf, 0, len);
@@ -100,7 +104,7 @@ public class FileHelper {
         }
     }
 
-    public static void installApk(Context context, File apkFile) {
+    public static void installSingleApk(Context context, File apkFile) {
         Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", apkFile);
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setDataAndType(uri, "application/vnd.android.package-archive");
@@ -108,13 +112,37 @@ public class FileHelper {
         context.startActivity(intent);
     }
 
-    public static void shareApk(Context context, File apkFile) {
-        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", apkFile);
+    public static void shareFile(Context context, File file) {
+        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file);
+        boolean isApk = file.getName().toLowerCase(Locale.US).endsWith(".apk");
         Intent intent = new Intent(Intent.ACTION_SEND);
-        intent.setType("application/vnd.android.package-archive");
+        intent.setType(isApk ? "application/vnd.android.package-archive" : "application/octet-stream");
         intent.putExtra(Intent.EXTRA_STREAM, uri);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        context.startActivity(Intent.createChooser(intent, "Share APK via"));
+        context.startActivity(Intent.createChooser(intent, "Share via"));
+    }
+
+    public static void uninstallPackage(Context context, String packageName) {
+        Intent intent = new Intent(Intent.ACTION_DELETE);
+        intent.setData(Uri.parse("package:" + packageName));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+    }
+
+    public static boolean isPackageInstalled(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) return false;
+        try {
+            context.getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    public static boolean isBundleExtension(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm");
     }
 
     public static String formatSize(long bytes) {

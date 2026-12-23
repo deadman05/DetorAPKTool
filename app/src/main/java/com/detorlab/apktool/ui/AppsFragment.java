@@ -15,6 +15,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -24,6 +26,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.detorlab.apktool.MainActivity;
 import com.detorlab.apktool.R;
 import com.detorlab.apktool.SharedApkState;
+import com.detorlab.apktool.engine.ApkRepackerSigner;
+import com.detorlab.apktool.engine.SplitApkInstaller;
 import com.detorlab.apktool.model.InstalledAppInfo;
 import com.detorlab.apktool.util.FileHelper;
 import com.google.android.material.button.MaterialButton;
@@ -45,6 +49,27 @@ public class AppsFragment extends Fragment {
     private ProgressBar progressApps;
     private AppsAdapter adapter;
 
+    private final ActivityResultLauncher<String[]> apksPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null) return;
+                if (!SplitApkInstaller.ensureInstallPermission(requireContext())) {
+                    Toast.makeText(getContext(), "Pehle 'Install unknown apps' allow karein, phir dobara tap karein.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                Toast.makeText(getContext(), "Preparing .APKS / .XAPK install session...", Toast.LENGTH_SHORT).show();
+                executor.execute(() -> {
+                    try {
+                        File copied = FileHelper.copyUriToCache(requireContext(), uri, "install_bundle.apks");
+                        SplitApkInstaller.installFile(requireContext(), copied, line -> {});
+                    } catch (Exception e) {
+                        if (getActivity() != null) {
+                            getActivity().runOnUiThread(() ->
+                                    Toast.makeText(getContext(), "Install error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    }
+                });
+            });
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -52,10 +77,13 @@ public class AppsFragment extends Fragment {
 
         progressApps = v.findViewById(R.id.progressApps);
         EditText etSearchApps = v.findViewById(R.id.etSearchApps);
+        MaterialButton btnAppsInstallApks = v.findViewById(R.id.btnAppsInstallApks);
         RecyclerView rv = v.findViewById(R.id.rvInstalledApps);
         rv.setLayoutManager(new LinearLayoutManager(getContext()));
         adapter = new AppsAdapter();
         rv.setAdapter(adapter);
+
+        btnAppsInstallApks.setOnClickListener(view -> apksPicker.launch(new String[]{"*/*"}));
 
         etSearchApps.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -82,17 +110,28 @@ public class AppsFragment extends Fragment {
                 boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                 if (isSys) continue;
 
-                File apk = new File(ai.sourceDir);
-                if (!apk.exists()) continue;
+                File baseApk = new File(ai.sourceDir);
+                if (!baseApk.exists()) continue;
 
                 InstalledAppInfo item = new InstalledAppInfo();
                 item.appName = ai.loadLabel(pm).toString();
                 item.packageName = pi.packageName;
                 item.versionName = pi.versionName != null ? pi.versionName : "1.0";
                 item.apkPath = ai.sourceDir;
-                item.sizeBytes = apk.length();
+                long totalSize = baseApk.length();
+
+                if (ai.splitSourceDirs != null && ai.splitSourceDirs.length > 0) {
+                    item.isSplitApk = true;
+                    for (String sp : ai.splitSourceDirs) {
+                        File sf = new File(sp);
+                        if (sf.exists()) {
+                            item.splitPaths.add(sp);
+                            totalSize += sf.length();
+                        }
+                    }
+                }
+                item.totalSizeBytes = totalSize;
                 item.isSystemApp = false;
-                item.isSplitApk = (ai.splitSourceDirs != null && ai.splitSourceDirs.length > 0);
                 item.icon = ai.loadIcon(pm);
                 list.add(item);
             }
@@ -125,6 +164,15 @@ public class AppsFragment extends Fragment {
         adapter.notifyDataSetChanged();
     }
 
+    private List<File> toSplitFileList(InstalledAppInfo app) {
+        List<File> list = new ArrayList<>();
+        for (String p : app.splitPaths) {
+            File f = new File(p);
+            if (f.exists()) list.add(f);
+        }
+        return list;
+    }
+
     private class AppsAdapter extends RecyclerView.Adapter<AppsAdapter.VH> {
 
         @NonNull
@@ -138,12 +186,17 @@ public class AppsFragment extends Fragment {
         public void onBindViewHolder(@NonNull VH h, int position) {
             InstalledAppInfo app = filteredApps.get(position);
             h.ivIcon.setImageDrawable(app.icon);
-            h.tvName.setText(app.appName + (app.isSplitApk ? " [Split]" : ""));
+            String splitLabel = app.isSplitApk ? " [Split: " + (app.splitPaths.size() + 1) + "]" : "";
+            h.tvName.setText(app.appName + splitLabel);
             h.tvPkg.setText(app.packageName + " • v" + app.versionName);
-            h.tvSize.setText(FileHelper.formatSize(app.sizeBytes));
+            h.tvSize.setText(FileHelper.formatSize(app.totalSizeBytes));
 
             h.btnScan.setOnClickListener(v -> {
-                SharedApkState.setCurrentApk(new File(app.apkPath), app.appName + ".apk");
+                SharedApkState.setCurrentApkBundle(
+                        new File(app.apkPath),
+                        toSplitFileList(app),
+                        app.appName,
+                        app.packageName);
                 SharedApkState.setLatestReport(null);
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).switchToTab(R.id.nav_scanner);
@@ -151,30 +204,47 @@ public class AppsFragment extends Fragment {
             });
 
             h.btnPatch.setOnClickListener(v -> {
-                SharedApkState.setCurrentApk(new File(app.apkPath), app.appName + ".apk");
-                if (app.isSplitApk) {
-                    Toast.makeText(getContext(), "Note: Yeh Split APK hai. Patch ke baad standalone install ke liye full merged APK use karein.", Toast.LENGTH_LONG).show();
-                }
+                SharedApkState.setCurrentApkBundle(
+                        new File(app.apkPath),
+                        toSplitFileList(app),
+                        app.appName,
+                        app.packageName);
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).switchToTab(R.id.nav_patcher);
                 }
             });
 
-            h.btnExtract.setOnClickListener(v -> executor.execute(() -> {
-                try {
-                    String outName = app.appName + "_v" + app.versionName + ".apk";
-                    String saved = FileHelper.saveToDownloads(requireContext(), new File(app.apkPath), outName, "Extracted");
-                    if (getActivity() != null) {
-                        getActivity().runOnUiThread(() ->
-                                Toast.makeText(getContext(), "Extracted: " + saved, Toast.LENGTH_LONG).show());
+            h.btnExtract.setOnClickListener(v -> {
+                Toast.makeText(getContext(), "Extracting " + app.appName + "...", Toast.LENGTH_SHORT).show();
+                executor.execute(() -> {
+                    try {
+                        String saved;
+                        if (app.isSplitApk) {
+                            List<File> allParts = new ArrayList<>();
+                            allParts.add(new File(app.apkPath));
+                            allParts.addAll(toSplitFileList(app));
+                            File tmpApks = new File(requireContext().getCacheDir(),
+                                    app.packageName + "_extract.apks");
+                            ApkRepackerSigner.packApksBundle(allParts, tmpApks);
+                            String outName = app.appName + "_v" + app.versionName + ".apks";
+                            saved = FileHelper.saveToDownloads(requireContext(), tmpApks, outName, "Extracted");
+                            tmpApks.delete();
+                        } else {
+                            String outName = app.appName + "_v" + app.versionName + ".apk";
+                            saved = FileHelper.saveToDownloads(requireContext(), new File(app.apkPath), outName, "Extracted");
+                        }
+                        if (getActivity() != null) {
+                            getActivity().runOnUiThread(() ->
+                                    Toast.makeText(getContext(), "Extracted: " + saved, Toast.LENGTH_LONG).show());
+                        }
+                    } catch (Exception e) {
+                        if (getActivity() != null) {
+                            getActivity().runOnUiThread(() ->
+                                    Toast.makeText(getContext(), "Extract failed: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                        }
                     }
-                } catch (Exception e) {
-                    if (getActivity() != null) {
-                        getActivity().runOnUiThread(() ->
-                                Toast.makeText(getContext(), "Extract failed: " + e.getMessage(), Toast.LENGTH_SHORT).show());
-                    }
-                }
-            }));
+                });
+            });
         }
 
         @Override

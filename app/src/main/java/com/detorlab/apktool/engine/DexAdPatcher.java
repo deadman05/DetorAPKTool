@@ -48,14 +48,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/**
- * v1.1 Fixed & Upgraded DEX Bytecode Patcher:
- *  - Eagerly materializes DexRewriter via ImmutableDexFile.of() (fixes lazy-evaluation 0-match bug!)
- *  - 40+ Android, Unity & Game Mediation Ad SDKs
- *  - Crash-safe Void & Boolean (return false) method stubbing
- *  - AdMob Ad Unit ID (ca-app-pub-xxx/yyy) & 45+ Ad Domain Neutralizer
- *  - Telegram Join Popup & Redirect Remover
- */
 public class DexAdPatcher {
 
     public static class PatchOptions {
@@ -303,7 +295,6 @@ public class DexAdPatcher {
             }
         });
 
-        // CRITICAL: DexRewriter is lazy — ImmutableDexFile.of() eagerly runs all rewriters!
         DexFile lazyRewritten = rewriter.getDexFileRewriter().rewrite(dexFile);
         ImmutableDexFile materialized = ImmutableDexFile.of(lazyRewritten);
 

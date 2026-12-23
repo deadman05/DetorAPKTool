@@ -22,7 +22,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="APK Security &amp; Ad Scanner"
+                android:text="APK / APKS Security &amp; Ad Scanner"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -31,7 +31,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Install karne se pehle kisi bhi APK ke virus indicators, 40+ ad SDKs, Telegram popups aur signature ko deep scan karein."
+                android:text="Install karne se pehle APK ya .APKS/.XAPK bundle ke virus indicators, 40+ ad SDKs, Telegram popups aur signature ko deep scan karein."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -46,7 +46,7 @@
                     android:layout_width="0dp"
                     android:layout_height="46dp"
                     android:layout_weight="1"
-                    android:text="Pick APK File"
+                    android:text="Pick APK / APKS"
                     android:textColor="@color/bg_primary"
                     android:textStyle="bold"
                     app:backgroundTint="@color/accent_emerald"
@@ -82,7 +82,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:gravity="center"
-            android:text="Koi APK select nahi hai.\nUpar Pick APK File tap karein ya Apps tab se kisi installed app ko scan karein."
+            android:text="Koi APK select nahi hai.\nUpar Pick APK / APKS tap karein ya Apps tab se kisi installed app ko scan karein."
             android:textColor="@color/text_muted"
             android:textSize="13sp" />
 

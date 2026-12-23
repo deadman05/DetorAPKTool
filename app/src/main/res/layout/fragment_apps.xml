@@ -11,29 +11,52 @@
         android:layout_width="match_parent"
         android:layout_height="44dp"
         android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="12dp"
-        android:background="@drawable/bg_card">
+        android:gravity="center_vertical">
 
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:src="@drawable/ic_search"
-            app:tint="@color/text_muted"
-            android:contentDescription="Search" />
-
-        <EditText
-            android:id="@+id/etSearchApps"
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="44dp"
             android:layout_weight="1"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="12dp"
+            android:background="@drawable/bg_card">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_search"
+                app:tint="@color/text_muted"
+                android:contentDescription="Search" />
+
+            <EditText
+                android:id="@+id/etSearchApps"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:background="@android:color/transparent"
+                android:hint="Search installed apps..."
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="13sp"
+                android:singleLine="true" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAppsInstallApks"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
             android:layout_marginStart="8dp"
-            android:background="@android:color/transparent"
-            android:hint="Search installed apps..."
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="13sp"
-            android:singleLine="true" />
+            android:text=".APKS"
+            android:textSize="11sp"
+            android:textColor="@color/bg_primary"
+            android:textStyle="bold"
+            app:backgroundTint="@color/accent_emerald"
+            app:icon="@drawable/ic_install"
+            app:iconSize="15dp"
+            app:iconTint="@color/bg_primary"
+            app:cornerRadius="10dp" />
     </LinearLayout>
 
     <ProgressBar

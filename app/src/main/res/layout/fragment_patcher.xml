@@ -12,6 +12,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
+        <!-- Target APK / Split Bundle Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -22,7 +23,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="On-Device Ad &amp; Popup Remover"
+                android:text="On-Device Ad &amp; Split APK Patcher"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -32,24 +33,50 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Target APK: Koi file selected nahi hai"
+                android:text="Target: Koi file selected nahi hai"
                 android:textColor="@color/accent_cyan"
                 android:textSize="12sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPatchPickApk"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="42dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="Select / Change Target APK"
-                android:textColor="@color/text_primary"
-                app:strokeColor="@color/stroke_subtle"
-                app:icon="@drawable/ic_folder"
-                app:iconTint="@color/accent_emerald"
-                app:cornerRadius="8dp" />
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPatchPickApk"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:text="Pick APK / APKS"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_primary"
+                    app:strokeColor="@color/stroke_subtle"
+                    app:icon="@drawable/ic_folder"
+                    app:iconSize="16dp"
+                    app:iconTint="@color/accent_emerald"
+                    app:cornerRadius="8dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDirectInstallApks"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:text="Install .APKS"
+                    android:textSize="12sp"
+                    android:textColor="@color/accent_cyan"
+                    app:strokeColor="@color/accent_cyan"
+                    app:icon="@drawable/ic_install"
+                    app:iconSize="16dp"
+                    app:iconTint="@color/accent_cyan"
+                    app:cornerRadius="8dp" />
+            </LinearLayout>
         </LinearLayout>
 
+        <!-- Patching Engine Modules -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -61,7 +88,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Patching Engine Modules (v1.1)"
+                android:text="Patching Engine Modules (v1.2)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -102,7 +129,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:checked="true"
-                android:text="ZipAlign (4/4096-byte) &amp; Sign (APK Signature v1/v2/v3)"
+                android:text="ZipAlign (4/4096-byte) &amp; Sign All Splits (APK Signature v1/v2/v3)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -111,7 +138,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="14dp"
-                android:text="Remove Ads &amp; Build Patched APK"
+                android:text="Remove Ads &amp; Build Patched APK / APKS"
                 android:textColor="@color/bg_primary"
                 android:textStyle="bold"
                 app:backgroundTint="@color/accent_emerald"
@@ -129,6 +156,7 @@
                 android:visibility="gone" />
         </LinearLayout>
 
+        <!-- Output Card -->
         <LinearLayout
             android:id="@+id/layoutPatchOutput"
             android:layout_width="match_parent"
@@ -147,6 +175,15 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/tvPatchHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Tip: Agar original app phone mein installed hai toh pehle Uninstall Original tap karein, phir Install Patched tap karein."
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -158,10 +195,12 @@
                     android:layout_width="0dp"
                     android:layout_height="42dp"
                     android:layout_weight="1"
-                    android:text="Install APK"
+                    android:text="Install Patched"
+                    android:textSize="12sp"
                     android:textColor="@color/bg_primary"
                     app:backgroundTint="@color/accent_emerald"
                     app:icon="@drawable/ic_install"
+                    app:iconSize="16dp"
                     app:iconTint="@color/bg_primary"
                     app:cornerRadius="8dp" />
 
@@ -172,20 +211,38 @@
                     android:layout_height="42dp"
                     android:layout_weight="1"
                     android:layout_marginStart="8dp"
-                    android:text="Share APK"
+                    android:text="Share File"
+                    android:textSize="12sp"
                     android:textColor="@color/accent_cyan"
                     app:strokeColor="@color/accent_cyan"
                     app:icon="@drawable/ic_share"
+                    app:iconSize="16dp"
                     app:iconTint="@color/accent_cyan"
                     app:cornerRadius="8dp" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUninstallOriginal"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="8dp"
+                android:text="Uninstall Original App (Fix Signature Conflict)"
+                android:textSize="11sp"
+                android:textColor="@color/accent_red"
+                app:strokeColor="@color/accent_red"
+                app:icon="@drawable/ic_trash"
+                app:iconSize="15dp"
+                app:iconTint="@color/accent_red"
+                app:cornerRadius="8dp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Patcher Console Log"
+            android:text="Patcher &amp; Installer Console Log"
             android:textColor="@color/text_secondary"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -200,7 +257,7 @@
             android:padding="12dp"
             android:background="@drawable/bg_terminal"
             android:fontFamily="monospace"
-            android:text="[DetorPatcher v1.1] Ready. Select an APK to begin."
+            android:text="[DetorPatcher v1.2] Ready. Supports single .APK &amp; Split .APKS/.XAPK bundles."
             android:textColor="#A7F3D0"
             android:textSize="11sp"
             android:textIsSelectable="true" />
