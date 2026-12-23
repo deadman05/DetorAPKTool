@@ -10,8 +10,8 @@ android {
         applicationId "com.detorlab.apktool"
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName "1.2.0"
+        versionCode 4
+        versionName "2.0.0"
     }
 
     signingConfigs {
@@ -71,7 +71,7 @@ dependencies {
     implementation 'androidx.cardview:cardview:1.0.0'
     implementation 'androidx.core:core:1.13.1'
 
-    // Pure-Java DEX bytecode reader & rewriter (Ad & Popup Patcher Engine)
+    // Pure-Java DEX bytecode reader & rewriter (Ad, Popup & FLAG_SECURE Engine)
     implementation 'org.smali:dexlib2:2.5.2'
     implementation 'com.google.guava:guava:31.1-android'
 

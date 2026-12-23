@@ -172,7 +172,7 @@
                         android:layout_width="0dp"
                         android:layout_height="42dp"
                         android:layout_weight="1"
-                        android:text="Remove Ads / Patch"
+                        android:text="Patch / Anti-Split"
                         android:textSize="12sp"
                         android:textColor="@color/bg_primary"
                         app:backgroundTint="@color/accent_cyan"
@@ -191,6 +191,21 @@
                         app:strokeColor="@color/accent_amber"
                         app:cornerRadius="8dp" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShareTgReport"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="8dp"
+                    android:text="Copy Telegram Audit Report"
+                    android:textSize="11sp"
+                    android:textColor="@color/accent_emerald"
+                    app:strokeColor="@color/accent_emerald"
+                    app:icon="@drawable/ic_copy"
+                    app:iconSize="14dp"
+                    app:iconTint="@color/accent_emerald"
+                    app:cornerRadius="8dp" />
 
                 <TextView
                     android:id="@+id/tvVtResult"

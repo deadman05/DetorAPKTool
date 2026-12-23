@@ -19,9 +19,10 @@ public class AxmlParser {
         public String formattedXml = "";
     }
 
-    private static final int RES_STRING_POOL_TYPE = 0x0001;
-    private static final int RES_XML_START_ELEMENT_TYPE = 0x0102;
-    private static final int RES_XML_END_ELEMENT_TYPE = 0x0103;
+    public static final int RES_STRING_POOL_TYPE = 0x0001;
+    public static final int RES_XML_START_ELEMENT_TYPE = 0x0102;
+    public static final int RES_XML_END_ELEMENT_TYPE = 0x0103;
+    public static final int RES_XML_RESOURCE_MAP_TYPE = 0x0180;
 
     public static Result parse(byte[] data) {
         Result res = new Result();
@@ -116,7 +117,7 @@ public class AxmlParser {
         return res;
     }
 
-    private static void parseStringPool(byte[] data, ByteBuffer buf, int offset, List<String> out) {
+    public static void parseStringPool(byte[] data, ByteBuffer buf, int offset, List<String> out) {
         int stringCount = buf.getInt(offset + 8);
         int flags = buf.getInt(offset + 16);
         int stringsStart = buf.getInt(offset + 20);
@@ -166,7 +167,7 @@ public class AxmlParser {
         }
     }
 
-    private static String decodeAttrValue(List<String> strings, int rawIdx, int type, int data) {
+    public static String decodeAttrValue(List<String> strings, int rawIdx, int type, int data) {
         if (type == 0x03) return getString(strings, data);
         if (rawIdx >= 0 && rawIdx < strings.size()) return strings.get(rawIdx);
         switch (type) {
@@ -178,7 +179,7 @@ public class AxmlParser {
         }
     }
 
-    private static String getString(List<String> list, int idx) {
+    public static String getString(List<String> list, int idx) {
         if (idx >= 0 && idx < list.size()) return list.get(idx);
         return "";
     }

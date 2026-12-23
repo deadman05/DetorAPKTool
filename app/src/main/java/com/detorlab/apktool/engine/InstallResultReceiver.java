@@ -48,7 +48,7 @@ public class InstallResultReceiver extends BroadcastReceiver {
             Toast.makeText(context, ok, Toast.LENGTH_LONG).show();
             notifyListener(true, "[Installer] SUCCESS: " + ok);
         } else if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) {
-            String err = "Signature Conflict: Pehle original app uninstall karein, phir Install Patched tap karein.";
+            String err = "Signature Conflict: Pehle original app uninstall karein, phir Install tap karein.";
             Toast.makeText(context, err, Toast.LENGTH_LONG).show();
             notifyListener(false, "[Installer] CONFLICT: " + err);
         } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
@@ -59,10 +59,6 @@ public class InstallResultReceiver extends BroadcastReceiver {
             String err = "Incompatible APK/ABI: " + (msg != null ? msg : "Device architecture mismatch");
             Toast.makeText(context, err, Toast.LENGTH_LONG).show();
             notifyListener(false, "[Installer] INCOMPATIBLE: " + err);
-        } else if (status == PackageInstaller.STATUS_FAILURE_STORAGE) {
-            String err = "Phone storage low hai, thoda space free karein.";
-            Toast.makeText(context, err, Toast.LENGTH_LONG).show();
-            notifyListener(false, "[Installer] STORAGE ERROR: " + err);
         } else {
             String err = "Install failed (code " + status + "): " + (msg != null ? msg : "Unknown error");
             Toast.makeText(context, err, Toast.LENGTH_LONG).show();
@@ -72,8 +68,6 @@ public class InstallResultReceiver extends BroadcastReceiver {
 
     private static void notifyListener(boolean success, String text) {
         StatusListener l = activeListener;
-        if (l != null) {
-            l.onInstallStatus(success, text);
-        }
+        if (l != null) l.onInstallStatus(success, text);
     }
 }

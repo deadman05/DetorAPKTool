@@ -2,12 +2,15 @@ package com.detorlab.apktool;
 
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.text.InputType;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
@@ -16,7 +19,11 @@ import com.detorlab.apktool.ui.AppsFragment;
 import com.detorlab.apktool.ui.InspectorFragment;
 import com.detorlab.apktool.ui.PatcherFragment;
 import com.detorlab.apktool.ui.ScannerFragment;
+import com.detorlab.apktool.util.FileHelper;
+import com.detorlab.apktool.util.KeystoreManager;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+
+import java.io.File;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -25,6 +32,17 @@ public class MainActivity extends AppCompatActivity {
 
     private BottomNavigationView bottomNav;
 
+    private final ActivityResultLauncher<String[]> keystorePicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null) return;
+                try {
+                    File copied = FileHelper.copyUriToCache(this, uri, "custom.p12");
+                    promptKeystoreCredentials(copied, copied.getName());
+                } catch (Exception e) {
+                    Toast.makeText(this, "Cannot read keystore: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -32,7 +50,10 @@ public class MainActivity extends AppCompatActivity {
 
         bottomNav = findViewById(R.id.bottomNav);
         ImageButton btnSettings = findViewById(R.id.btnSettings);
+        ImageButton btnKeystore = findViewById(R.id.btnKeystore);
+
         btnSettings.setOnClickListener(v -> showSettingsDialog());
+        btnKeystore.setOnClickListener(v -> showKeystoreDialog());
 
         bottomNav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
@@ -58,9 +79,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public void switchToTab(int menuItemId) {
-        if (bottomNav != null) {
-            bottomNav.setSelectedItemId(menuItemId);
-        }
+        if (bottomNav != null) bottomNav.setSelectedItemId(menuItemId);
     }
 
     private void loadFragment(Fragment fragment) {
@@ -68,6 +87,62 @@ public class MainActivity extends AppCompatActivity {
                 .beginTransaction()
                 .replace(R.id.fragmentContainer, fragment)
                 .commit();
+    }
+
+    private void showKeystoreDialog() {
+        String active = KeystoreManager.getActiveKeystoreLabel(this);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("APK Signing Keystore")
+                .setMessage("Active Signing Key:\n" + active + "\n\nAap apna khud ka .p12 / .jks / .bks keystore import kar sakte hain ya built-in DetorLab key use kar sakte hain.")
+                .setPositiveButton("Import Custom Key", (d, w) -> keystorePicker.launch(new String[]{"*/*"}))
+                .setNegativeButton("Close", null);
+
+        if (KeystoreManager.isUsingCustomKeystore(this)) {
+            b.setNeutralButton("Reset Default", (d, w) -> {
+                KeystoreManager.resetToDefault(this);
+                Toast.makeText(this, "Reset to Built-in DetorLab Key", Toast.LENGTH_SHORT).show();
+            });
+        }
+        b.show();
+    }
+
+    private void promptKeystoreCredentials(File ksFile, String fileName) {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(52, 24, 52, 12);
+
+        EditText etStorePass = new EditText(this);
+        etStorePass.setHint("Keystore Password");
+        etStorePass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        layout.addView(etStorePass);
+
+        EditText etAlias = new EditText(this);
+        etAlias.setHint("Key Alias (leave blank for first alias)");
+        etAlias.setSingleLine(true);
+        layout.addView(etAlias);
+
+        EditText etKeyPass = new EditText(this);
+        etKeyPass.setHint("Key Password (same as store pass if blank)");
+        etKeyPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        layout.addView(etKeyPass);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Unlock " + fileName)
+                .setView(layout)
+                .setPositiveButton("Verify & Save", (d, w) -> {
+                    String sp = etStorePass.getText().toString();
+                    String al = etAlias.getText().toString().trim();
+                    String kp = etKeyPass.getText().toString();
+                    if (kp.isEmpty()) kp = sp;
+                    try {
+                        KeystoreManager.importCustomKeystore(this, ksFile, fileName, sp, al, kp);
+                        Toast.makeText(this, "Custom keystore active: " + fileName, Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void showSettingsDialog() {
@@ -91,7 +166,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView credit = new TextView(this);
         credit.setPadding(0, 28, 0, 0);
-        credit.setText("Detor APK Tool v1.2\nDeveloped by @iTsDetor | @DetorLab\nSplit APK Patcher + Native .APKS Installer");
+        credit.setText("Detor APK Tool v2.0\nDeveloped by @iTsDetor | @DetorLab\nUniversal Anti-Split • Ad & Manifest Patcher • FLAG_SECURE Bypass • Custom Keystore");
         credit.setTextSize(12f);
         layout.addView(credit);
 

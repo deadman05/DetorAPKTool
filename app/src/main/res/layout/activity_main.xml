@@ -31,7 +31,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Detor APK Tool v1.2"
+                android:text="Detor APK Tool v2.0"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -39,10 +39,19 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Scanner • Split Patcher • .APKS Installer"
+                android:text="Anti-Split • Ad Remover • Deep Inspector"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnKeystore"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_key"
+            app:tint="@color/accent_amber"
+            android:contentDescription="Keystore" />
 
         <ImageButton
             android:id="@+id/btnSettings"

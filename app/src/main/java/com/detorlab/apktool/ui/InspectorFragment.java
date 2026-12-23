@@ -4,9 +4,12 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -24,6 +27,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.tabs.TabLayout;
 
 import java.io.File;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -31,7 +35,9 @@ public class InspectorFragment extends Fragment {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private TextView tvInspectorFile, tvInspectorOutput;
+    private EditText etInspectorSearch;
     private TabLayout inspectorTabs;
+    private String currentFullText = "";
 
     @Nullable
     @Override
@@ -40,6 +46,7 @@ public class InspectorFragment extends Fragment {
 
         tvInspectorFile = v.findViewById(R.id.tvInspectorFile);
         tvInspectorOutput = v.findViewById(R.id.tvInspectorOutput);
+        etInspectorSearch = v.findViewById(R.id.etInspectorSearch);
         inspectorTabs = v.findViewById(R.id.inspectorTabs);
         MaterialButton btnCopyInspector = v.findViewById(R.id.btnCopyInspector);
         MaterialButton btnQuickResign = v.findViewById(R.id.btnQuickResign);
@@ -47,20 +54,20 @@ public class InspectorFragment extends Fragment {
         inspectorTabs.addTab(inspectorTabs.newTab().setText("Manifest"));
         inspectorTabs.addTab(inspectorTabs.newTab().setText("Files"));
         inspectorTabs.addTab(inspectorTabs.newTab().setText("URLs"));
+        inspectorTabs.addTab(inspectorTabs.newTab().setText("DEX"));
 
         inspectorTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
-            @Override
-            public void onTabSelected(TabLayout.Tab tab) {
-                renderTab(tab.getPosition());
-            }
+            @Override public void onTabSelected(TabLayout.Tab tab) { renderTab(tab.getPosition()); }
+            @Override public void onTabUnselected(TabLayout.Tab tab) {}
+            @Override public void onTabReselected(TabLayout.Tab tab) { renderTab(tab.getPosition()); }
+        });
 
-            @Override
-            public void onTabUnselected(TabLayout.Tab tab) {}
-
-            @Override
-            public void onTabReselected(TabLayout.Tab tab) {
-                renderTab(tab.getPosition());
+        etInspectorSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                applyFilter(s.toString());
             }
+            @Override public void afterTextChanged(Editable s) {}
         });
 
         btnCopyInspector.setOnClickListener(view -> {
@@ -87,17 +94,15 @@ public class InspectorFragment extends Fragment {
         if (r == null) return;
 
         if (pos == 0) {
-            tvInspectorOutput.setText(r.decodedManifest.isEmpty()
-                    ? "Manifest decode unavailable." : r.decodedManifest);
+            currentFullText = r.decodedManifest.isEmpty() ? "Manifest decode unavailable." : r.decodedManifest;
         } else if (pos == 1) {
             StringBuilder sb = new StringBuilder();
             sb.append("Total ZIP Entries: ").append(r.zipEntries.size())
-                    .append(" (Sorted largest first)\n")
-                    .append("----------------------------------------\n");
-            int limit = Math.min(r.zipEntries.size(), 400);
+                    .append(" (Sorted largest first)\n----------------------------------------\n");
+            int limit = Math.min(r.zipEntries.size(), 500);
             for (int i = 0; i < limit; i++) {
                 ApkEntryInfo e = r.zipEntries.get(i);
-                sb.append(String.format("%-10s %-7s %s\n",
+                sb.append(String.format(Locale.US, "%-10s %-7s %s\n",
                         FileHelper.formatSize(e.uncompressedSize),
                         e.stored ? "STORED" : "DEFLAT",
                         e.path));
@@ -105,15 +110,46 @@ public class InspectorFragment extends Fragment {
             if (r.zipEntries.size() > limit) {
                 sb.append("\n... and ").append(r.zipEntries.size() - limit).append(" more files");
             }
-            tvInspectorOutput.setText(sb.toString());
-        } else {
+            currentFullText = sb.toString();
+        } else if (pos == 2) {
             StringBuilder sb = new StringBuilder();
             sb.append("Telegram Links (").append(r.telegramLinks.size()).append("):\n");
             for (String tg : r.telegramLinks) sb.append("  ").append(tg).append("\n");
             sb.append("\nExtracted HTTP/HTTPS Endpoints (").append(r.extractedUrls.size()).append("):\n");
             for (String u : r.extractedUrls) sb.append("  ").append(u).append("\n");
-            tvInspectorOutput.setText(sb.toString());
+            currentFullText = sb.toString();
+        } else {
+            StringBuilder sb = new StringBuilder();
+            sb.append("Indexed DEX Classes: ").append(r.dexClassNames.size())
+                    .append(" (Use search box above to filter)\n----------------------------------------\n");
+            for (String cls : r.dexClassNames) {
+                sb.append(cls).append("\n");
+            }
+            currentFullText = sb.toString();
         }
+
+        applyFilter(etInspectorSearch.getText().toString());
+    }
+
+    private void applyFilter(String query) {
+        String q = query.trim().toLowerCase(Locale.US);
+        if (q.isEmpty()) {
+            tvInspectorOutput.setText(currentFullText);
+            return;
+        }
+        StringBuilder filtered = new StringBuilder();
+        int matches = 0;
+        for (String line : currentFullText.split("\n")) {
+            if (line.toLowerCase(Locale.US).contains(q)) {
+                filtered.append(line).append("\n");
+                matches++;
+                if (matches >= 600) {
+                    filtered.append("... (showing first 600 matching lines)");
+                    break;
+                }
+            }
+        }
+        tvInspectorOutput.setText(matches == 0 ? "No matches for: " + query : filtered.toString().trim());
     }
 
     private void resignCurrentApk() {
@@ -126,8 +162,7 @@ public class InspectorFragment extends Fragment {
         executor.execute(() -> {
             try {
                 File signed = ApkRepackerSigner.quickResignOnly(requireContext(), file);
-                String saved = FileHelper.saveToDownloads(requireContext(), signed,
-                        signed.getName().replace("_detor_patched", "_resigned"), "Resigned");
+                String saved = FileHelper.saveToDownloads(requireContext(), signed, signed.getName(), "Resigned");
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() ->
                             Toast.makeText(getContext(), "Saved: " + saved, Toast.LENGTH_LONG).show());

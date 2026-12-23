@@ -44,25 +44,56 @@
         android:id="@+id/inspectorTabs"
         android:layout_width="match_parent"
         android:layout_height="40dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/bg_card"
         app:tabIndicatorColor="@color/accent_emerald"
         app:tabSelectedTextColor="@color/accent_emerald"
         app:tabTextColor="@color/text_secondary" />
 
+    <!-- Live Search Bar inside Inspector -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
         android:layout_marginTop="8dp"
-        android:gravity="end"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="10dp"
+            android:background="@drawable/bg_card">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_search"
+                app:tint="@color/text_muted"
+                android:contentDescription="Search" />
+
+            <EditText
+                android:id="@+id/etInspectorSearch"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:background="@android:color/transparent"
+                android:hint="Filter lines (e.g. admob, t.me, activity)..."
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="12sp"
+                android:singleLine="true" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCopyInspector"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:text="Copy Output"
+            android:layout_height="38dp"
+            android:text="Copy"
             android:textSize="11sp"
             android:textColor="@color/accent_cyan"
             app:icon="@drawable/ic_copy"
@@ -74,6 +105,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:layout_marginTop="8dp"
         android:background="@drawable/bg_terminal"
         android:padding="12dp">
 
@@ -82,7 +114,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
-            android:text="Koi APK load nahi hai.\nScanner tab se APK pick karein — yahan decoded AndroidManifest.xml, file structure, size breakdown aur extracted URLs milenge."
+            android:text="Koi APK load nahi hai.\nScanner tab se APK pick karein — yahan decoded AndroidManifest.xml, files, URLs aur DEX classes search kar sakte hain."
             android:textColor="@color/text_primary"
             android:textSize="11sp"
             android:textIsSelectable="true"

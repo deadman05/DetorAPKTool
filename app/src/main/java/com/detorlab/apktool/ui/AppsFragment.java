@@ -27,6 +27,7 @@ import com.detorlab.apktool.MainActivity;
 import com.detorlab.apktool.R;
 import com.detorlab.apktool.SharedApkState;
 import com.detorlab.apktool.engine.ApkRepackerSigner;
+import com.detorlab.apktool.engine.DexAdPatcher;
 import com.detorlab.apktool.engine.SplitApkInstaller;
 import com.detorlab.apktool.model.InstalledAppInfo;
 import com.detorlab.apktool.util.FileHelper;
@@ -190,13 +191,11 @@ public class AppsFragment extends Fragment {
             h.tvName.setText(app.appName + splitLabel);
             h.tvPkg.setText(app.packageName + " • v" + app.versionName);
             h.tvSize.setText(FileHelper.formatSize(app.totalSizeBytes));
+            h.btnExtract.setText(app.isSplitApk ? "Anti-Split" : "Extract");
 
             h.btnScan.setOnClickListener(v -> {
                 SharedApkState.setCurrentApkBundle(
-                        new File(app.apkPath),
-                        toSplitFileList(app),
-                        app.appName,
-                        app.packageName);
+                        new File(app.apkPath), toSplitFileList(app), app.appName, app.packageName);
                 SharedApkState.setLatestReport(null);
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).switchToTab(R.id.nav_scanner);
@@ -205,42 +204,51 @@ public class AppsFragment extends Fragment {
 
             h.btnPatch.setOnClickListener(v -> {
                 SharedApkState.setCurrentApkBundle(
-                        new File(app.apkPath),
-                        toSplitFileList(app),
-                        app.appName,
-                        app.packageName);
+                        new File(app.apkPath), toSplitFileList(app), app.appName, app.packageName);
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).switchToTab(R.id.nav_patcher);
                 }
             });
 
             h.btnExtract.setOnClickListener(v -> {
-                Toast.makeText(getContext(), "Extracting " + app.appName + "...", Toast.LENGTH_SHORT).show();
+                Toast.makeText(getContext(),
+                        app.isSplitApk ? "Merging Split -> Universal .APK..." : "Extracting APK...",
+                        Toast.LENGTH_SHORT).show();
                 executor.execute(() -> {
                     try {
                         String saved;
                         if (app.isSplitApk) {
-                            List<File> allParts = new ArrayList<>();
-                            allParts.add(new File(app.apkPath));
-                            allParts.addAll(toSplitFileList(app));
-                            File tmpApks = new File(requireContext().getCacheDir(),
-                                    app.packageName + "_extract.apks");
-                            ApkRepackerSigner.packApksBundle(allParts, tmpApks);
-                            String outName = app.appName + "_v" + app.versionName + ".apks";
-                            saved = FileHelper.saveToDownloads(requireContext(), tmpApks, outName, "Extracted");
-                            tmpApks.delete();
+                            DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
+                            opts.mergeUniversalApk = true;
+                            opts.stubAdSdks = false;
+                            opts.neutralizeAdUrls = false;
+                            opts.disableManifestAds = false;
+                            opts.removeTelegramPopups = false;
+                            opts.bypassFlagSecure = false;
+                            opts.alignAndSign = true;
+
+                            File merged = ApkRepackerSigner.mergeAndPatchToUniversalApk(
+                                    requireContext(),
+                                    new File(app.apkPath),
+                                    toSplitFileList(app),
+                                    app.appName + "_v" + app.versionName,
+                                    opts,
+                                    "_universal",
+                                    line -> {});
+                            saved = FileHelper.saveToDownloads(requireContext(), merged, merged.getName(), "Universal");
+                            merged.delete();
                         } else {
                             String outName = app.appName + "_v" + app.versionName + ".apk";
                             saved = FileHelper.saveToDownloads(requireContext(), new File(app.apkPath), outName, "Extracted");
                         }
                         if (getActivity() != null) {
                             getActivity().runOnUiThread(() ->
-                                    Toast.makeText(getContext(), "Extracted: " + saved, Toast.LENGTH_LONG).show());
+                                    Toast.makeText(getContext(), "Saved: " + saved, Toast.LENGTH_LONG).show());
                         }
                     } catch (Exception e) {
                         if (getActivity() != null) {
                             getActivity().runOnUiThread(() ->
-                                    Toast.makeText(getContext(), "Extract failed: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                                    Toast.makeText(getContext(), "Failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
                         }
                     }
                 });

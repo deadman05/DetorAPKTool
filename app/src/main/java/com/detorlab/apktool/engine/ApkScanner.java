@@ -109,12 +109,9 @@ public class ApkScanner {
         File apkToScan = inputFile;
         File tempBase = null;
 
-        // If user picked a .apks / .xapk / .apkm bundle, extract its base APK temporarily for scanning
         if (FileHelper.isBundleExtension(inputFile.getName())) {
             tempBase = extractBaseApkFromBundle(context, inputFile);
-            if (tempBase != null) {
-                apkToScan = tempBase;
-            }
+            if (tempBase != null) apkToScan = tempBase;
         }
 
         try {
@@ -128,9 +125,7 @@ public class ApkScanner {
             }
             return report;
         } finally {
-            if (tempBase != null && tempBase.exists()) {
-                tempBase.delete();
-            }
+            if (tempBase != null && tempBase.exists()) tempBase.delete();
         }
     }
 
@@ -193,9 +188,7 @@ public class ApkScanner {
                     if (!axml.minSdk.isEmpty()) report.minSdk = axml.minSdk;
                     if (!axml.targetSdk.isEmpty()) report.targetSdk = axml.targetSdk;
                     for (String perm : axml.permissions) {
-                        if (!report.allPermissions.contains(perm)) {
-                            report.allPermissions.add(perm);
-                        }
+                        if (!report.allPermissions.contains(perm)) report.allPermissions.add(perm);
                     }
                 } else if (name.startsWith("lib/") && name.endsWith(".so")) {
                     String[] parts = name.split("/");
@@ -255,15 +248,18 @@ public class ApkScanner {
 
             for (ClassDef classDef : dexFile.getClasses()) {
                 String type = classDef.getType();
+                if (report.dexClassNames.size() < 4000) {
+                    String readable = type.startsWith("L") && type.endsWith(";")
+                            ? type.substring(1, type.length() - 1).replace('/', '.')
+                            : type;
+                    report.dexClassNames.add(readable);
+                }
+
                 for (Map.Entry<String, String> ad : AD_SDK_SIGNATURES.entrySet()) {
-                    if (type.startsWith(ad.getKey())) {
-                        report.detectedAdSdks.add(ad.getValue());
-                    }
+                    if (type.startsWith(ad.getKey())) report.detectedAdSdks.add(ad.getValue());
                 }
                 for (Map.Entry<String, String> tr : TRACKER_SIGNATURES.entrySet()) {
-                    if (type.startsWith(tr.getKey())) {
-                        report.detectedTrackers.add(tr.getValue());
-                    }
+                    if (type.startsWith(tr.getKey())) report.detectedTrackers.add(tr.getValue());
                 }
 
                 if (!type.startsWith("Landroidx/") && !type.startsWith("Landroid/") && !type.startsWith("Lkotlin/")) {
@@ -285,18 +281,18 @@ public class ApkScanner {
                                     }
                                     if (!foundBotApi && (lower.contains("api.telegram.org/bot") || BOT_TOKEN_PATTERN.matcher(s).find())) {
                                         foundBotApi = true;
-                                        report.suspiciousFindings.add("CRITICAL: Hardcoded Telegram Bot API / Token found in " + type + " (Common in data/OTP stealer APKs)");
+                                        report.suspiciousFindings.add("CRITICAL: Hardcoded Telegram Bot API / Token found in " + type);
                                     }
                                     if (!foundDiscordWebhook && lower.contains("discord.com/api/webhooks")) {
                                         foundDiscordWebhook = true;
-                                        report.suspiciousFindings.add("CRITICAL: Hardcoded Discord Webhook URL detected (Possible data exfiltration)");
+                                        report.suspiciousFindings.add("CRITICAL: Hardcoded Discord Webhook URL detected");
                                     }
                                     if (!foundDexLoader && s.contains("dalvik.system.DexClassLoader")) {
                                         foundDexLoader = true;
                                         report.suspiciousFindings.add("WARNING: Dynamic DEX code loader (DexClassLoader) detected");
                                     }
                                     if ((lower.startsWith("http://") || lower.startsWith("https://"))
-                                            && report.extractedUrls.size() < 150) {
+                                            && report.extractedUrls.size() < 250) {
                                         report.extractedUrls.add(s);
                                     }
                                 }
@@ -305,8 +301,7 @@ public class ApkScanner {
                     }
                 }
             }
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) {}
     }
 
     @SuppressWarnings("deprecation")
@@ -320,9 +315,7 @@ public class ApkScanner {
                     info.applicationInfo.sourceDir = apkFile.getAbsolutePath();
                     info.applicationInfo.publicSourceDir = apkFile.getAbsolutePath();
                     CharSequence label = info.applicationInfo.loadLabel(pm);
-                    if (label != null && label.length() > 0) {
-                        report.displayName = label.toString();
-                    }
+                    if (label != null && label.length() > 0) report.displayName = label.toString();
                 }
                 if (info.packageName != null) report.packageName = info.packageName;
                 if (info.versionName != null) report.versionName = info.versionName;
@@ -365,9 +358,7 @@ public class ApkScanner {
 
     private static String toHex(byte[] bytes) {
         StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) {
-            sb.append(String.format(Locale.US, "%02x", b & 0xFF));
-        }
+        for (byte b : bytes) sb.append(String.format(Locale.US, "%02x", b & 0xFF));
         return sb.toString();
     }
 

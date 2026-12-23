@@ -1,5 +1,7 @@
 package com.detorlab.apktool.ui;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -84,10 +86,9 @@ public class ScannerFragment extends Fragment {
         MaterialButton btnPickInstalled = v.findViewById(R.id.btnPickInstalled);
         MaterialButton btnGoPatcher = v.findViewById(R.id.btnGoPatcher);
         MaterialButton btnVirusTotal = v.findViewById(R.id.btnVirusTotal);
+        MaterialButton btnShareTgReport = v.findViewById(R.id.btnShareTgReport);
 
-        btnPickApk.setOnClickListener(view -> apkPicker.launch(new String[]{
-                "*/*"
-        }));
+        btnPickApk.setOnClickListener(view -> apkPicker.launch(new String[]{"*/*"}));
 
         btnPickInstalled.setOnClickListener(view -> {
             if (getActivity() instanceof MainActivity) {
@@ -102,6 +103,7 @@ public class ScannerFragment extends Fragment {
         });
 
         btnVirusTotal.setOnClickListener(view -> runVirusTotalCheck());
+        btnShareTgReport.setOnClickListener(view -> copyTelegramAuditReport());
 
         ScanReport existing = SharedApkState.getLatestReport();
         File currentFile = SharedApkState.getCurrentApkFile();
@@ -112,6 +114,32 @@ public class ScannerFragment extends Fragment {
         }
 
         return v;
+    }
+
+    private void copyTelegramAuditReport() {
+        ScanReport r = SharedApkState.getLatestReport();
+        if (r == null || getContext() == null) return;
+
+        String ads = r.detectedAdSdks.isEmpty() ? "None" : String.join(", ", r.detectedAdSdks);
+        String tg = r.telegramLinks.isEmpty() ? "None" : String.valueOf(r.telegramLinks.size()) + " found";
+        String htmlReport = "<b>DETOR APK SECURITY AUDIT</b>\n"
+                + "<blockquote>"
+                + "<b>App:</b> " + r.displayName + "\n"
+                + "<b>Package:</b> <code>" + r.packageName + "</code>\n"
+                + "<b>Version:</b> v" + r.versionName + " (" + FileHelper.formatSize(SharedApkState.getTotalTargetBytes()) + ")\n"
+                + "<b>Safety Score:</b> " + r.safetyScore + "/100 (" + r.riskLevel + ")\n"
+                + "<b>Ad SDKs:</b> " + ads + "\n"
+                + "<b>Injected TG Links:</b> " + tg + "\n"
+                + "<b>High-Risk Perms:</b> " + r.highRiskPermissions.size() + "/" + r.allPermissions.size() + "\n"
+                + "<b>SHA-256:</b> <code>" + r.sha256 + "</code>"
+                + "</blockquote>\n"
+                + "<b>Scanned with Detor APK Tool v2.0 • @DetorLab</b>";
+
+        ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("DetorAuditReport", htmlReport));
+            Toast.makeText(getContext(), "Telegram HTML Audit Report copied!", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void triggerScanFile(File file) {
@@ -151,7 +179,7 @@ public class ScannerFragment extends Fragment {
         layoutReport.setVisibility(View.VISIBLE);
         tvVtResult.setVisibility(View.GONE);
 
-        String splitBadge = SharedApkState.isSplitTarget() ? " [Split Bundle]" : "";
+        String splitBadge = SharedApkState.isSplitTarget() ? " [Split]" : "";
         tvAppTitle.setText(r.displayName + splitBadge);
         tvAppMeta.setText(r.packageName + " • v" + r.versionName + " • " + FileHelper.formatSize(SharedApkState.getTotalTargetBytes()));
         tvScoreValue.setText(r.safetyScore + "/100");
@@ -216,7 +244,7 @@ public class ScannerFragment extends Fragment {
 
         String abis = r.nativeAbis.isEmpty() ? "Split/Java (check native split)" : String.join(", ", r.nativeAbis);
         String sigText = "SDK: min=" + r.minSdk + ", target=" + r.targetSdk
-                + " | DEX Files: " + r.dexCount + "\n"
+                + " | DEX Files: " + r.dexCount + " | Classes: " + r.dexClassNames.size() + "\n"
                 + "Native ABIs: " + abis + "\n"
                 + "Cert Subject: " + r.certSubject + "\n"
                 + "Cert SHA-256: " + r.certSha256 + "\n"
@@ -226,9 +254,7 @@ public class ScannerFragment extends Fragment {
     }
 
     private void runOnUi(Runnable action) {
-        if (getActivity() != null && isAdded()) {
-            getActivity().runOnUiThread(action);
-        }
+        if (getActivity() != null && isAdded()) getActivity().runOnUiThread(action);
     }
 
     @Override

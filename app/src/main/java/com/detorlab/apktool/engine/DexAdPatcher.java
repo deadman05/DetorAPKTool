@@ -11,7 +11,9 @@ import org.jf.dexlib2.iface.MethodImplementation;
 import org.jf.dexlib2.iface.instruction.Instruction;
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
 import org.jf.dexlib2.iface.instruction.formats.Instruction21c;
+import org.jf.dexlib2.iface.instruction.formats.Instruction21s;
 import org.jf.dexlib2.iface.instruction.formats.Instruction31c;
+import org.jf.dexlib2.iface.instruction.formats.Instruction31i;
 import org.jf.dexlib2.iface.reference.MethodReference;
 import org.jf.dexlib2.iface.reference.Reference;
 import org.jf.dexlib2.iface.reference.StringReference;
@@ -24,7 +26,9 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31c;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31i;
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference;
 import org.jf.dexlib2.immutable.value.ImmutableStringEncodedValue;
 import org.jf.dexlib2.rewriter.DexRewriter;
@@ -51,16 +55,26 @@ import java.util.regex.Pattern;
 public class DexAdPatcher {
 
     public static class PatchOptions {
+        public boolean mergeUniversalApk = true;
         public boolean stubAdSdks = true;
         public boolean neutralizeAdUrls = true;
+        public boolean disableManifestAds = true;
         public boolean removeTelegramPopups = true;
+        public boolean bypassFlagSecure = false;
+        public boolean forceAllowBackup = false;
+        public boolean forceDebuggable = false;
         public boolean alignAndSign = true;
+
+        public boolean anyDexPatchEnabled() {
+            return stubAdSdks || neutralizeAdUrls || removeTelegramPopups || bypassFlagSecure;
+        }
     }
 
     public static class DexStats {
         public int stubbedAdMethods = 0;
         public int stubbedTelegramPopups = 0;
         public int neutralizedStrings = 0;
+        public int flagSecureBypassed = 0;
         public boolean modified = false;
     }
 
@@ -196,47 +210,66 @@ public class DexAdPatcher {
                         if (origImpl == null) return super.rewrite(method);
 
                         String mName = method.getName();
-                        if (SAFE_SKIP_METHODS.contains(mName)) {
-                            return super.rewrite(method);
+                        if (!SAFE_SKIP_METHODS.contains(mName)) {
+                            if (options.stubAdSdks && shouldStubAdMethod(method)) {
+                                MethodImplementation stub = buildSafeStub(method);
+                                if (stub != null) {
+                                    stats.stubbedAdMethods++;
+                                    stats.modified = true;
+                                    return new ImmutableMethod(
+                                            method.getDefiningClass(),
+                                            method.getName(),
+                                            method.getParameters(),
+                                            method.getReturnType(),
+                                            method.getAccessFlags(),
+                                            method.getAnnotations(),
+                                            method.getHiddenApiRestrictions(),
+                                            stub
+                                    );
+                                }
+                            }
+
+                            if (options.removeTelegramPopups && isTelegramPopupMethod(method, origImpl)) {
+                                MethodImplementation stub = buildSafeStub(method);
+                                if (stub != null) {
+                                    stats.stubbedTelegramPopups++;
+                                    stats.modified = true;
+                                    return new ImmutableMethod(
+                                            method.getDefiningClass(),
+                                            method.getName(),
+                                            method.getParameters(),
+                                            method.getReturnType(),
+                                            method.getAccessFlags(),
+                                            method.getAnnotations(),
+                                            method.getHiddenApiRestrictions(),
+                                            stub
+                                    );
+                                }
+                            }
                         }
 
-                        if (options.stubAdSdks && shouldStubAdMethod(method)) {
-                            MethodImplementation stub = buildSafeStub(method);
-                            if (stub != null) {
-                                stats.stubbedAdMethods++;
+                        // Standard rewrite first (applies string neutralization inside instructions)
+                        Method rewritten = super.rewrite(method);
+
+                        // Surgical FLAG_SECURE (0x2000) screenshot block bypass (same-size opcodes -> zero offset shift)
+                        if (options.bypassFlagSecure && rewritten.getImplementation() != null) {
+                            MethodImplementation patchedSecure = maybeStripFlagSecure(rewritten.getImplementation(), stats);
+                            if (patchedSecure != null) {
                                 stats.modified = true;
                                 return new ImmutableMethod(
-                                        method.getDefiningClass(),
-                                        method.getName(),
-                                        method.getParameters(),
-                                        method.getReturnType(),
-                                        method.getAccessFlags(),
-                                        method.getAnnotations(),
-                                        method.getHiddenApiRestrictions(),
-                                        stub
+                                        rewritten.getDefiningClass(),
+                                        rewritten.getName(),
+                                        rewritten.getParameters(),
+                                        rewritten.getReturnType(),
+                                        rewritten.getAccessFlags(),
+                                        rewritten.getAnnotations(),
+                                        rewritten.getHiddenApiRestrictions(),
+                                        patchedSecure
                                 );
                             }
                         }
 
-                        if (options.removeTelegramPopups && isTelegramPopupMethod(method, origImpl)) {
-                            MethodImplementation stub = buildSafeStub(method);
-                            if (stub != null) {
-                                stats.stubbedTelegramPopups++;
-                                stats.modified = true;
-                                return new ImmutableMethod(
-                                        method.getDefiningClass(),
-                                        method.getName(),
-                                        method.getParameters(),
-                                        method.getReturnType(),
-                                        method.getAccessFlags(),
-                                        method.getAnnotations(),
-                                        method.getHiddenApiRestrictions(),
-                                        stub
-                                );
-                            }
-                        }
-
-                        return super.rewrite(method);
+                        return rewritten;
                     }
                 };
             }
@@ -302,6 +335,57 @@ public class DexAdPatcher {
             DexFileFactory.writeDexFile(outputDex.getAbsolutePath(), materialized);
         }
         return stats;
+    }
+
+    private static MethodImplementation maybeStripFlagSecure(MethodImplementation impl, DexStats stats) {
+        boolean invokesWindowFlags = false;
+        for (Instruction inst : impl.getInstructions()) {
+            if (inst instanceof ReferenceInstruction) {
+                Reference ref = ((ReferenceInstruction) inst).getReference();
+                if (ref instanceof MethodReference) {
+                    MethodReference mr = (MethodReference) ref;
+                    if ("Landroid/view/Window;".equals(mr.getDefiningClass())
+                            && ("setFlags".equals(mr.getName()) || "addFlags".equals(mr.getName()))) {
+                        invokesWindowFlags = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!invokesWindowFlags) return null;
+
+        boolean changed = false;
+        List<Instruction> updated = new ArrayList<>();
+        for (Instruction inst : impl.getInstructions()) {
+            if (inst.getOpcode() == Opcode.CONST_16 && inst instanceof Instruction21s) {
+                Instruction21s i21 = (Instruction21s) inst;
+                int lit = i21.getNarrowLiteral();
+                if ((lit & 0x2000) != 0) {
+                    updated.add(new ImmutableInstruction21s(Opcode.CONST_16, i21.getRegisterA(), lit & ~0x2000));
+                    changed = true;
+                    stats.flagSecureBypassed++;
+                    continue;
+                }
+            } else if (inst.getOpcode() == Opcode.CONST && inst instanceof Instruction31i) {
+                Instruction31i i31 = (Instruction31i) inst;
+                int lit = i31.getNarrowLiteral();
+                if ((lit & 0x2000) != 0) {
+                    updated.add(new ImmutableInstruction31i(Opcode.CONST, i31.getRegisterA(), lit & ~0x2000));
+                    changed = true;
+                    stats.flagSecureBypassed++;
+                    continue;
+                }
+            }
+            updated.add(inst);
+        }
+
+        if (!changed) return null;
+        return new ImmutableMethodImplementation(
+                impl.getRegisterCount(),
+                updated,
+                impl.getTryBlocks(),
+                impl.getDebugItems()
+        );
     }
 
     private static boolean shouldStubAdMethod(Method method) {

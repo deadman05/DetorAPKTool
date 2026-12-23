@@ -32,6 +32,7 @@ public class ScanReport {
     public final Set<String> extractedUrls = new LinkedHashSet<>();
     public final Set<String> nativeAbis = new LinkedHashSet<>();
     public final List<ApkEntryInfo> zipEntries = new ArrayList<>();
+    public final List<String> dexClassNames = new ArrayList<>();
 
     public int dexCount = 0;
     public String certSha256 = "Not found";

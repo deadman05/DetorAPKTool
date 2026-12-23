@@ -34,9 +34,10 @@ public class PatcherFragment extends Fragment {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    private TextView tvPatchTarget, tvPatchLog, tvPatchSuccessInfo;
-    private SwitchMaterial swAdSdks, swAdUrls, swTelegramPopups, swAlignSign;
-    private MaterialButton btnRunPatch, btnUninstallOriginal;
+    private TextView tvPatchTarget, tvPatchLog, tvPatchSuccessInfo, tvPatchHint;
+    private SwitchMaterial swMergeUniversal, swAdSdks, swAdUrls, swManifestAds, swTelegramPopups;
+    private SwitchMaterial swFlagSecure, swAllowBackup, swDebuggable, swAlignSign;
+    private MaterialButton btnRunPatch, btnAntiSplitOnly, btnUninstallOriginal;
     private ProgressBar progressPatch;
     private LinearLayout layoutPatchOutput;
 
@@ -91,11 +92,20 @@ public class PatcherFragment extends Fragment {
         tvPatchTarget = v.findViewById(R.id.tvPatchTarget);
         tvPatchLog = v.findViewById(R.id.tvPatchLog);
         tvPatchSuccessInfo = v.findViewById(R.id.tvPatchSuccessInfo);
+        tvPatchHint = v.findViewById(R.id.tvPatchHint);
+
+        swMergeUniversal = v.findViewById(R.id.swMergeUniversal);
         swAdSdks = v.findViewById(R.id.swAdSdks);
         swAdUrls = v.findViewById(R.id.swAdUrls);
+        swManifestAds = v.findViewById(R.id.swManifestAds);
         swTelegramPopups = v.findViewById(R.id.swTelegramPopups);
+        swFlagSecure = v.findViewById(R.id.swFlagSecure);
+        swAllowBackup = v.findViewById(R.id.swAllowBackup);
+        swDebuggable = v.findViewById(R.id.swDebuggable);
         swAlignSign = v.findViewById(R.id.swAlignSign);
+
         btnRunPatch = v.findViewById(R.id.btnRunPatch);
+        btnAntiSplitOnly = v.findViewById(R.id.btnAntiSplitOnly);
         btnUninstallOriginal = v.findViewById(R.id.btnUninstallOriginal);
         progressPatch = v.findViewById(R.id.progressPatch);
         layoutPatchOutput = v.findViewById(R.id.layoutPatchOutput);
@@ -110,8 +120,8 @@ public class PatcherFragment extends Fragment {
 
         btnPatchPickApk.setOnClickListener(view -> targetPicker.launch(new String[]{"*/*"}));
         btnDirectInstallApks.setOnClickListener(view -> directApksInstallerPicker.launch(new String[]{"*/*"}));
-        btnRunPatch.setOnClickListener(view -> startPatching());
-
+        btnRunPatch.setOnClickListener(view -> startPipeline(false));
+        btnAntiSplitOnly.setOnClickListener(view -> startPipeline(true));
         btnInstallPatched.setOnClickListener(view -> installLastPatched());
 
         btnSharePatched.setOnClickListener(view -> {
@@ -150,7 +160,7 @@ public class PatcherFragment extends Fragment {
         }
     }
 
-    private void startPatching() {
+    private void startPipeline(boolean antiSplitOnly) {
         File target = SharedApkState.getCurrentApkFile();
         if (target == null || !target.exists()) {
             Toast.makeText(getContext(), "Pehle koi APK ya Split App select karein", Toast.LENGTH_SHORT).show();
@@ -158,50 +168,71 @@ public class PatcherFragment extends Fragment {
         }
 
         List<File> splits = SharedApkState.getCurrentSplitFiles();
-        boolean isSplitMode = !splits.isEmpty() || FileHelper.isBundleExtension(target.getName());
+        boolean isSplitTarget = !splits.isEmpty() || FileHelper.isBundleExtension(target.getName());
 
         DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
-        opts.stubAdSdks = swAdSdks.isChecked();
-        opts.neutralizeAdUrls = swAdUrls.isChecked();
-        opts.removeTelegramPopups = swTelegramPopups.isChecked();
-        opts.alignAndSign = swAlignSign.isChecked();
+        if (antiSplitOnly) {
+            opts.mergeUniversalApk = true;
+            opts.stubAdSdks = false;
+            opts.neutralizeAdUrls = false;
+            opts.disableManifestAds = false;
+            opts.removeTelegramPopups = false;
+            opts.bypassFlagSecure = false;
+            opts.forceAllowBackup = false;
+            opts.forceDebuggable = false;
+            opts.alignAndSign = true;
+        } else {
+            opts.mergeUniversalApk = swMergeUniversal.isChecked();
+            opts.stubAdSdks = swAdSdks.isChecked();
+            opts.neutralizeAdUrls = swAdUrls.isChecked();
+            opts.disableManifestAds = swManifestAds.isChecked();
+            opts.removeTelegramPopups = swTelegramPopups.isChecked();
+            opts.bypassFlagSecure = swFlagSecure.isChecked();
+            opts.forceAllowBackup = swAllowBackup.isChecked();
+            opts.forceDebuggable = swDebuggable.isChecked();
+            opts.alignAndSign = swAlignSign.isChecked();
+        }
 
         btnRunPatch.setEnabled(false);
+        btnAntiSplitOnly.setEnabled(false);
         progressPatch.setVisibility(View.VISIBLE);
         layoutPatchOutput.setVisibility(View.GONE);
-        tvPatchLog.setText("[DetorPatcher v1.2] Starting " + (isSplitMode ? "Split Bundle" : "Single APK") + " patch pipeline...");
+        tvPatchLog.setText("[DetorPatcher v2.0] Starting "
+                + (antiSplitOnly ? "Anti-Split Universal Merge..." : "Full Patch Pipeline..."));
 
         executor.execute(() -> {
             try {
-                File patched;
-                if (isSplitMode) {
-                    patched = ApkRepackerSigner.patchAndSignSplitBundle(
-                            requireContext(),
-                            target,
-                            splits,
-                            SharedApkState.getCurrentApkName(),
-                            opts,
-                            line -> runOnUi(() -> appendLog(line)));
+                File outFile;
+                String folder;
+                if (isSplitTarget && !opts.mergeUniversalApk && !antiSplitOnly) {
+                    outFile = ApkRepackerSigner.patchAndSignSplitBundle(
+                            requireContext(), target, splits, SharedApkState.getCurrentApkName(),
+                            opts, line -> runOnUi(() -> appendLog(line)));
+                    folder = "Patched";
                 } else {
-                    patched = ApkRepackerSigner.patchAndSignApk(
-                            requireContext(),
-                            target,
-                            opts,
-                            line -> runOnUi(() -> appendLog(line)));
+                    String suffix = antiSplitOnly ? "_antisplit_universal" : "_detor_universal";
+                    outFile = ApkRepackerSigner.mergeAndPatchToUniversalApk(
+                            requireContext(), target, splits, SharedApkState.getCurrentApkName(),
+                            opts, suffix, line -> runOnUi(() -> appendLog(line)));
+                    folder = antiSplitOnly ? "Universal" : "Patched";
                 }
-                lastPatchedFile = patched;
+                lastPatchedFile = outFile;
 
-                String savedLoc = FileHelper.saveToDownloads(
-                        requireContext(), patched, patched.getName(), "Patched");
+                String savedLoc = FileHelper.saveToDownloads(requireContext(), outFile, outFile.getName(), folder);
                 String pkg = SharedApkState.getCurrentPackageName();
                 boolean origInstalled = pkg != null && FileHelper.isPackageInstalled(requireContext(), pkg);
+                boolean isSingleApk = outFile.getName().endsWith(".apk");
 
                 runOnUi(() -> {
                     appendLog("[Saved] " + savedLoc);
                     progressPatch.setVisibility(View.GONE);
                     btnRunPatch.setEnabled(true);
+                    btnAntiSplitOnly.setEnabled(true);
                     layoutPatchOutput.setVisibility(View.VISIBLE);
                     tvPatchSuccessInfo.setText("Saved -> " + savedLoc);
+                    tvPatchHint.setText(isSingleApk
+                            ? "Universal Standalone .APK ready! Ise kisi bhi doosre phone par bhej kar direct tap karke install kar sakte ho."
+                            : "Split .APKS bundle ready. Direct install ke liye neeche Install button tap karein.");
                     btnUninstallOriginal.setVisibility(origInstalled ? View.VISIBLE : View.GONE);
                 });
             } catch (Exception e) {
@@ -209,7 +240,8 @@ public class PatcherFragment extends Fragment {
                     appendLog("[ERROR] " + e.getMessage());
                     progressPatch.setVisibility(View.GONE);
                     btnRunPatch.setEnabled(true);
-                    Toast.makeText(getContext(), "Patching failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    btnAntiSplitOnly.setEnabled(true);
+                    Toast.makeText(getContext(), "Failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 });
             }
         });
@@ -246,9 +278,7 @@ public class PatcherFragment extends Fragment {
     }
 
     private void runOnUi(Runnable action) {
-        if (getActivity() != null && isAdded()) {
-            getActivity().runOnUiThread(action);
-        }
+        if (getActivity() != null && isAdded()) getActivity().runOnUiThread(action);
     }
 
     @Override

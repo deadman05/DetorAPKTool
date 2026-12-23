@@ -4,8 +4,10 @@ import android.content.Context;
 
 import com.android.apksig.ApkSigner;
 import com.detorlab.apktool.util.FileHelper;
+import com.detorlab.apktool.util.KeystoreManager;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -13,24 +15,26 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
-import java.security.PrivateKey;
-import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /**
- * v1.2 Streaming OOM-Safe Repacker & Signer:
- *  - Streams large native .so & Unity asset files with 64KB buffer (zero OOM on big games)
- *  - Full Split APK Bundle (.apks/.xapk/.apkm & installed splitSourceDirs) patching
- *  - Aligns & signs every split APK with identical DetorLab key so Android installs cleanly
+ * v2.0 Universal Anti-Split Merger, Ad Patcher & Multi-Keystore APK Signer:
+ *  - mergeAndPatchToUniversalApk(): merges base.apk + all split_config.*.apk into ONE
+ *    single standalone .APK that installs directly on ANY phone without needing SAI or MT Manager!
+ *  - Patches binary AndroidManifest.xml (strips isSplitRequired/splitTypes, disables Ad components)
+ *  - Merges split resources.arsc tables via ArscMerger
+ *  - Patches DEX files via DexAdPatcher (ads, popups, URLs, FLAG_SECURE)
+ *  - OOM-safe 64KB streaming for huge native .so & Unity assets
  */
 public class ApkRepackerSigner {
 
@@ -38,16 +42,233 @@ public class ApkRepackerSigner {
         void onLog(String line);
     }
 
-    public static File patchAndSignApk(
+    public static File mergeAndPatchToUniversalApk(
             Context context,
-            File inputApk,
+            File baseOrArchiveFile,
+            List<File> extraSplitFiles,
+            String cleanDisplayName,
             DexAdPatcher.PatchOptions options,
+            String outputSuffix,
             LogCallback log
     ) throws Exception {
-        File signedApk = new File(context.getCacheDir(),
-                stripExtension(inputApk.getName()) + "_detor_patched.apk");
-        patchSingleApkToDest(context, inputApk, signedApk, options, log, true);
-        return signedApk;
+        File workDir = new File(context.getCacheDir(), "universal_work_" + System.currentTimeMillis());
+        if (!workDir.exists()) workDir.mkdirs();
+
+        String safeBase = sanitizeName(cleanDisplayName != null ? cleanDisplayName : stripExtension(baseOrArchiveFile.getName()));
+        File alignedApk = new File(workDir, "universal_aligned.apk");
+        File outputApk = new File(context.getCacheDir(), safeBase + outputSuffix + ".apk");
+
+        try {
+            // 1. Resolve base APK and split APKs
+            File baseApk;
+            List<File> splitApks = new ArrayList<>();
+
+            if (extraSplitFiles != null && !extraSplitFiles.isEmpty()) {
+                baseApk = baseOrArchiveFile;
+                splitApks.addAll(extraSplitFiles);
+                log.onLog("[Anti-Split] Loaded installed Split App: 1 base + " + splitApks.size() + " split(s)");
+            } else if (FileHelper.isBundleExtension(baseOrArchiveFile.getName())) {
+                log.onLog("[Anti-Split] Unpacking bundle: " + baseOrArchiveFile.getName());
+                File extDir = new File(workDir, "bundle_parts");
+                extDir.mkdirs();
+                List<File> extracted = extractApksFromArchive(baseOrArchiveFile, extDir);
+                if (extracted.isEmpty()) {
+                    throw new IllegalStateException("Archive ke andar koi .apk file nahi mili!");
+                }
+                baseApk = selectBaseApk(extracted);
+                for (File f : extracted) {
+                    if (!f.equals(baseApk)) splitApks.add(f);
+                }
+                log.onLog("[Anti-Split] Base: " + baseApk.getName() + " + " + splitApks.size() + " split(s)");
+            } else {
+                baseApk = baseOrArchiveFile;
+                log.onLog("[Single APK] Opening: " + baseApk.getName());
+            }
+
+            // 2. Patch binary AndroidManifest.xml (strip split flags + ad components + dev flags)
+            byte[] baseManifestRaw = readZipEntryBytes(baseApk, "AndroidManifest.xml");
+            byte[] finalManifest = baseManifestRaw;
+            if (baseManifestRaw != null) {
+                AxmlPatcher.Options axOpts = new AxmlPatcher.Options();
+                axOpts.stripSplitFlags = !splitApks.isEmpty() || options.mergeUniversalApk;
+                axOpts.disableAdComponents = options.disableManifestAds;
+                axOpts.forceAllowBackup = options.forceAllowBackup;
+                axOpts.forceDebuggable = options.forceDebuggable;
+
+                AxmlPatcher.Result axRes = AxmlPatcher.patch(baseManifestRaw, axOpts);
+                finalManifest = axRes.patchedBytes;
+                if (axRes.modified) {
+                    log.onLog("[Manifest] Patched binary AndroidManifest.xml -> splitFlagsRemoved="
+                            + axRes.splitFlagsRemoved + ", adComponentsRemoved=" + axRes.adComponentsRemoved
+                            + ", flagsModified=" + axRes.manifestFlagsModified);
+                }
+            }
+
+            // 3. Merge resources.arsc from base + any density/language splits
+            byte[] finalArsc = readZipEntryBytes(baseApk, "resources.arsc");
+            if (finalArsc != null && !splitApks.isEmpty()) {
+                List<byte[]> splitArscs = new ArrayList<>();
+                for (File sp : splitApks) {
+                    byte[] spArsc = readZipEntryBytes(sp, "resources.arsc");
+                    if (spArsc != null && spArsc.length > 12) {
+                        splitArscs.add(spArsc);
+                    }
+                }
+                if (!splitArscs.isEmpty()) {
+                    log.onLog("[Resources] Merging " + splitArscs.size() + " split resources.arsc table(s) into base...");
+                    try {
+                        ArscMerger.MergeStats mStats = new ArscMerger.MergeStats();
+                        finalArsc = ArscMerger.merge(finalArsc, splitArscs, mStats);
+                        log.onLog("[Resources] Merged " + mStats.splitTablesMerged + " tables ("
+                                + mStats.typeChunksAdded + " config chunks, +" + mStats.stringsAppended + " strings)");
+                    } catch (Exception e) {
+                        log.onLog("[Resources] Warning: fallback to base resources.arsc (" + e.getMessage() + ")");
+                    }
+                }
+            }
+
+            // 4. Stream & merge all entries into ONE standalone aligned APK
+            int totalStubbedAds = 0;
+            int totalStubbedTg = 0;
+            int totalNeutralizedStrings = 0;
+            int totalFlagSecure = 0;
+            int highestDexIndex = 1;
+
+            Set<String> writtenEntries = new HashSet<>();
+
+            try (CountingOutputStream cos = new CountingOutputStream(new BufferedOutputStream(new FileOutputStream(alignedApk)));
+                 ZipOutputStream zos = new ZipOutputStream(cos)) {
+
+                if (finalManifest != null) {
+                    writeAlignedBytesEntry(zos, cos, "AndroidManifest.xml", finalManifest, false, 0);
+                    writtenEntries.add("AndroidManifest.xml");
+                }
+                if (finalArsc != null) {
+                    writeAlignedBytesEntry(zos, cos, "resources.arsc", finalArsc, true, options.alignAndSign ? 4 : 0);
+                    writtenEntries.add("resources.arsc");
+                }
+
+                // Process Base APK
+                log.onLog("[Base] Packing & patching " + baseApk.getName() + "...");
+                try (ZipFile baseZip = new ZipFile(baseApk)) {
+                    Enumeration<? extends ZipEntry> entries = baseZip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        String name = entry.getName();
+                        if (shouldSkipEntry(entry, name, writtenEntries)) continue;
+
+                        if (isRootDex(name)) {
+                            highestDexIndex = Math.max(highestDexIndex, parseDexIndex(name));
+                            if (options.anyDexPatchEnabled()) {
+                                log.onLog("   -> Patching " + name + "...");
+                                File rawDex = new File(workDir, name);
+                                File patchedDex = new File(workDir, "p_" + name);
+                                copyStreamToFile(baseZip.getInputStream(entry), rawDex);
+
+                                DexAdPatcher.DexStats st = DexAdPatcher.patchDexFile(rawDex, patchedDex, options);
+                                totalStubbedAds += st.stubbedAdMethods;
+                                totalStubbedTg += st.stubbedTelegramPopups;
+                                totalNeutralizedStrings += st.neutralizedStrings;
+                                totalFlagSecure += st.flagSecureBypassed;
+
+                                File useDex = (st.modified && patchedDex.exists()) ? patchedDex : rawDex;
+                                if (st.modified) {
+                                    log.onLog("      Patched " + name + ": " + st.stubbedAdMethods
+                                            + " ads, " + st.stubbedTelegramPopups + " TG, "
+                                            + st.neutralizedStrings + " urls"
+                                            + (st.flagSecureBypassed > 0 ? ", " + st.flagSecureBypassed + " FLAG_SECURE" : ""));
+                                }
+                                writeAlignedFileEntry(zos, cos, name, useDex, false, 0);
+                                rawDex.delete();
+                                patchedDex.delete();
+                            } else {
+                                writeAlignedZipStreamEntry(zos, cos, baseZip, entry, name, false, 0);
+                            }
+                            writtenEntries.add(name);
+                            continue;
+                        }
+
+                        boolean mustStore = isNativeLib(name) || entry.getMethod() == ZipEntry.STORED;
+                        int alignment = (options.alignAndSign && mustStore) ? (isNativeLib(name) ? 4096 : 4) : 0;
+                        writeAlignedZipStreamEntry(zos, cos, baseZip, entry, name, mustStore, alignment);
+                        writtenEntries.add(name);
+                    }
+                }
+
+                // Merge every Split APK's files (lib/*.so, res/*, assets/*, extra dex)
+                for (int i = 0; i < splitApks.size(); i++) {
+                    File sp = splitApks.get(i);
+                    int mergedFiles = 0;
+                    log.onLog("[Merge " + (i + 1) + "/" + splitApks.size() + "] Merging " + sp.getName() + "...");
+                    try (ZipFile spZip = new ZipFile(sp)) {
+                        Enumeration<? extends ZipEntry> entries = spZip.entries();
+                        while (entries.hasMoreElements()) {
+                            ZipEntry entry = entries.nextElement();
+                            String origName = entry.getName();
+                            if (entry.isDirectory() || isSignatureMetaInf(origName)
+                                    || "AndroidManifest.xml".equals(origName) || "resources.arsc".equals(origName)) {
+                                continue;
+                            }
+
+                            String targetName = origName;
+                            if (isRootDex(origName)) {
+                                highestDexIndex++;
+                                targetName = "classes" + highestDexIndex + ".dex";
+                                if (options.anyDexPatchEnabled()) {
+                                    File rawDex = new File(workDir, targetName);
+                                    File patchedDex = new File(workDir, "p_" + targetName);
+                                    copyStreamToFile(spZip.getInputStream(entry), rawDex);
+                                    DexAdPatcher.DexStats st = DexAdPatcher.patchDexFile(rawDex, patchedDex, options);
+                                    totalStubbedAds += st.stubbedAdMethods;
+                                    totalStubbedTg += st.stubbedTelegramPopups;
+                                    totalNeutralizedStrings += st.neutralizedStrings;
+                                    totalFlagSecure += st.flagSecureBypassed;
+                                    File useDex = (st.modified && patchedDex.exists()) ? patchedDex : rawDex;
+                                    writeAlignedFileEntry(zos, cos, targetName, useDex, false, 0);
+                                    rawDex.delete();
+                                    patchedDex.delete();
+                                } else {
+                                    writeAlignedZipStreamEntry(zos, cos, spZip, entry, targetName, false, 0);
+                                }
+                                writtenEntries.add(targetName);
+                                mergedFiles++;
+                                continue;
+                            }
+
+                            if (writtenEntries.contains(targetName)) continue;
+
+                            boolean mustStore = isNativeLib(targetName) || entry.getMethod() == ZipEntry.STORED;
+                            int alignment = (options.alignAndSign && mustStore) ? (isNativeLib(targetName) ? 4096 : 4) : 0;
+                            writeAlignedZipStreamEntry(zos, cos, spZip, entry, targetName, mustStore, alignment);
+                            writtenEntries.add(targetName);
+                            mergedFiles++;
+                        }
+                    }
+                    log.onLog("   -> Merged " + mergedFiles + " file(s) from " + sp.getName());
+                }
+            }
+
+            if (options.anyDexPatchEnabled()) {
+                log.onLog("[Summary] Ad stubs: " + totalStubbedAds
+                        + " | TG popups: " + totalStubbedTg
+                        + " | URLs: " + totalNeutralizedStrings
+                        + (totalFlagSecure > 0 ? " | FLAG_SECURE: " + totalFlagSecure : ""));
+            }
+
+            if (options.alignAndSign) {
+                log.onLog("[Sign] Signing Universal APK (v1 + v2 + v3) with "
+                        + KeystoreManager.getActiveKeystoreLabel(context) + "...");
+                signApkWithActiveKeystore(context, alignedApk, outputApk);
+            } else {
+                copyFile(alignedApk, outputApk);
+            }
+
+            log.onLog("[DONE] Standalone Universal APK ready: " + outputApk.getName()
+                    + " (" + FileHelper.formatSize(outputApk.length()) + ")");
+            return outputApk;
+        } finally {
+            deleteDir(workDir);
+        }
     }
 
     public static File patchAndSignSplitBundle(
@@ -66,39 +287,15 @@ public class ApkRepackerSigner {
 
         try {
             List<File> inputApks = new ArrayList<>();
-
             if (extraSplitFiles != null && !extraSplitFiles.isEmpty()) {
                 inputApks.add(baseOrArchiveFile);
                 inputApks.addAll(extraSplitFiles);
-                log.onLog("[SplitMode] Installed Split App detected: " + inputApks.size() + " APKs (1 base + " + extraSplitFiles.size() + " splits)");
             } else if (FileHelper.isBundleExtension(baseOrArchiveFile.getName())) {
-                log.onLog("[SplitMode] Extracting bundle: " + baseOrArchiveFile.getName());
                 File extDir = new File(workDir, "extracted");
                 extDir.mkdirs();
-                try (ZipFile zf = new ZipFile(baseOrArchiveFile)) {
-                    Enumeration<? extends ZipEntry> en = zf.entries();
-                    int idx = 0;
-                    while (en.hasMoreElements()) {
-                        ZipEntry e = en.nextElement();
-                        String n = e.getName();
-                        if (e.isDirectory() || n.startsWith("__MACOSX/") || !n.toLowerCase(Locale.US).endsWith(".apk")) {
-                            continue;
-                        }
-                        idx++;
-                        String leaf = n.contains("/") ? n.substring(n.lastIndexOf('/') + 1) : n;
-                        File dst = new File(extDir, leaf);
-                        if (dst.exists()) dst = new File(extDir, idx + "_" + leaf);
-                        copyStreamToFile(zf.getInputStream(e), dst);
-                        inputApks.add(dst);
-                    }
-                }
-                if (inputApks.isEmpty()) {
-                    throw new IllegalStateException("Bundle ke andar koi .apk file nahi mili!");
-                }
-                log.onLog("[SplitMode] Found " + inputApks.size() + " APKs inside bundle.");
+                inputApks.addAll(extractApksFromArchive(baseOrArchiveFile, extDir));
             } else {
-                // Single APK fallback
-                return patchAndSignApk(context, baseOrArchiveFile, options, log);
+                return mergeAndPatchToUniversalApk(context, baseOrArchiveFile, null, cleanDisplayName, options, "_detor_patched", log);
             }
 
             File signedDir = new File(workDir, "signed");
@@ -107,37 +304,45 @@ public class ApkRepackerSigner {
 
             for (int i = 0; i < inputApks.size(); i++) {
                 File part = inputApks.get(i);
-                String partName = part.getName();
-                File signedPart = new File(signedDir, partName);
+                File signedPart = new File(signedDir, part.getName());
                 boolean hasDex = apkContainsDex(part);
+                log.onLog("[Part " + (i + 1) + "/" + inputApks.size() + "] " + part.getName());
 
-                log.onLog("");
-                log.onLog("[Part " + (i + 1) + "/" + inputApks.size() + "] " + partName
-                        + " (" + FileHelper.formatSize(part.length()) + ")"
-                        + (hasDex ? " -> DEX Patch + Sign" : " -> Align + Re-Sign Split"));
+                DexAdPatcher.PatchOptions partOpts = new DexAdPatcher.PatchOptions();
+                partOpts.mergeUniversalApk = false;
+                partOpts.stubAdSdks = hasDex && options.stubAdSdks;
+                partOpts.neutralizeAdUrls = hasDex && options.neutralizeAdUrls;
+                partOpts.removeTelegramPopups = hasDex && options.removeTelegramPopups;
+                partOpts.disableManifestAds = hasDex && options.disableManifestAds;
+                partOpts.bypassFlagSecure = hasDex && options.bypassFlagSecure;
+                partOpts.forceAllowBackup = hasDex && options.forceAllowBackup;
+                partOpts.forceDebuggable = hasDex && options.forceDebuggable;
+                partOpts.alignAndSign = options.alignAndSign;
 
-                if (hasDex) {
-                    patchSingleApkToDest(context, part, signedPart, options, log, false);
-                } else {
-                    DexAdPatcher.PatchOptions resignOpts = new DexAdPatcher.PatchOptions();
-                    resignOpts.stubAdSdks = false;
-                    resignOpts.neutralizeAdUrls = false;
-                    resignOpts.removeTelegramPopups = false;
-                    resignOpts.alignAndSign = options.alignAndSign;
-                    patchSingleApkToDest(context, part, signedPart, resignOpts, log, false);
-                }
+                File built = mergeAndPatchToUniversalApk(context, part, null, stripExtension(part.getName()), partOpts, "_part", log);
+                copyFile(built, signedPart);
+                built.delete();
                 signedApks.add(signedPart);
             }
 
-            log.onLog("");
-            log.onLog("[Bundle] Packing " + signedApks.size() + " signed APKs into " + outputApks.getName() + "...");
             packApksBundle(signedApks, outputApks);
-            log.onLog("[DONE] Patched Split Bundle ready: " + outputApks.getName()
-                    + " (" + FileHelper.formatSize(outputApks.length()) + ")");
+            log.onLog("[DONE] Split Bundle ready: " + outputApks.getName() + " (" + FileHelper.formatSize(outputApks.length()) + ")");
             return outputApks;
         } finally {
             deleteDir(workDir);
         }
+    }
+
+    public static File quickResignOnly(Context context, File inputApk) throws Exception {
+        DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
+        opts.mergeUniversalApk = false;
+        opts.stubAdSdks = false;
+        opts.neutralizeAdUrls = false;
+        opts.disableManifestAds = false;
+        opts.removeTelegramPopups = false;
+        opts.bypassFlagSecure = false;
+        opts.alignAndSign = true;
+        return mergeAndPatchToUniversalApk(context, inputApk, null, stripExtension(inputApk.getName()), opts, "_resigned", line -> {});
     }
 
     public static void packApksBundle(List<File> apkFiles, File outputApks) throws IOException {
@@ -157,120 +362,98 @@ public class ApkRepackerSigner {
         }
     }
 
-    public static File quickResignOnly(Context context, File inputApk) throws Exception {
-        DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
-        opts.stubAdSdks = false;
-        opts.neutralizeAdUrls = false;
-        opts.removeTelegramPopups = false;
-        opts.alignAndSign = true;
-        return patchAndSignApk(context, inputApk, opts, line -> {});
+    public static void signApkWithActiveKeystore(Context context, File inputApk, File outputApk) throws Exception {
+        ApkSigner.SignerConfig signerConfig = KeystoreManager.loadActiveSignerConfig(context);
+        ApkSigner signer = new ApkSigner.Builder(Collections.singletonList(signerConfig))
+                .setInputApk(inputApk)
+                .setOutputApk(outputApk)
+                .setV1SigningEnabled(true)
+                .setV2SigningEnabled(true)
+                .setV3SigningEnabled(true)
+                .setMinSdkVersion(21)
+                .build();
+        signer.sign();
     }
 
-    private static void patchSingleApkToDest(
-            Context context,
-            File inputApk,
-            File outputSignedApk,
-            DexAdPatcher.PatchOptions options,
-            LogCallback log,
-            boolean verboseHeader
-    ) throws Exception {
-        File workDir = new File(context.getCacheDir(), "apk_work_" + System.nanoTime());
-        if (!workDir.exists()) workDir.mkdirs();
-        File alignedApk = new File(workDir, "aligned.apk");
-
-        int totalStubbedAds = 0;
-        int totalStubbedTg = 0;
-        int totalNeutralizedStrings = 0;
-
-        if (verboseHeader) {
-            log.onLog("[1/4] Opening APK: " + inputApk.getName());
-        }
-
-        try {
-            try (ZipFile zipFile = new ZipFile(inputApk);
-                 CountingOutputStream cos = new CountingOutputStream(new BufferedOutputStream(new FileOutputStream(alignedApk)));
-                 ZipOutputStream zos = new ZipOutputStream(cos)) {
-
-                Enumeration<? extends ZipEntry> entries = zipFile.entries();
-                while (entries.hasMoreElements()) {
-                    ZipEntry entry = entries.nextElement();
-                    String name = entry.getName();
-
-                    if (name.startsWith("META-INF/")) {
-                        String upper = name.toUpperCase(Locale.US);
-                        if (upper.endsWith(".SF") || upper.endsWith(".RSA")
-                                || upper.endsWith(".DSA") || upper.endsWith(".EC")
-                                || upper.equals("META-INF/MANIFEST.MF")) {
-                            continue;
-                        }
-                    }
-
-                    if (entry.isDirectory()) {
-                        continue;
-                    }
-
-                    boolean mustStore = name.equals("resources.arsc")
-                            || (name.startsWith("lib/") && name.endsWith(".so"))
-                            || entry.getMethod() == ZipEntry.STORED;
-
-                    int alignment = 0;
-                    if (options.alignAndSign && mustStore) {
-                        alignment = (name.startsWith("lib/") && name.endsWith(".so")) ? 4096 : 4;
-                    }
-
-                    boolean shouldPatchDex = (options.stubAdSdks || options.neutralizeAdUrls || options.removeTelegramPopups)
-                            && name.startsWith("classes") && name.endsWith(".dex") && !name.contains("/");
-
-                    if (shouldPatchDex) {
-                        log.onLog("   -> Patching " + name + "...");
-                        File rawDex = new File(workDir, name);
-                        File patchedDex = new File(workDir, "p_" + name);
-                        copyStreamToFile(zipFile.getInputStream(entry), rawDex);
-
-                        DexAdPatcher.DexStats st = DexAdPatcher.patchDexFile(rawDex, patchedDex, options);
-                        totalStubbedAds += st.stubbedAdMethods;
-                        totalStubbedTg += st.stubbedTelegramPopups;
-                        totalNeutralizedStrings += st.neutralizedStrings;
-
-                        File finalDex;
-                        if (st.modified && patchedDex.exists()) {
-                            log.onLog("      Patched " + name + ": " + st.stubbedAdMethods
-                                    + " ad stubs, " + st.stubbedTelegramPopups
-                                    + " TG popups, " + st.neutralizedStrings + " strings");
-                            finalDex = patchedDex;
-                        } else {
-                            log.onLog("      Clean (0 ad hooks) in " + name);
-                            finalDex = rawDex;
-                        }
-
-                        writeAlignedFileEntry(zos, cos, name, finalDex, mustStore, alignment);
-                        rawDex.delete();
-                        patchedDex.delete();
-                    } else {
-                        // Stream directly without loading huge .so or Unity assets into RAM!
-                        writeAlignedZipStreamEntry(zos, cos, zipFile, entry, mustStore, alignment);
-                    }
+    private static List<File> extractApksFromArchive(File archive, File dstDir) throws IOException {
+        List<File> result = new ArrayList<>();
+        try (ZipFile zf = new ZipFile(archive)) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            int idx = 0;
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                String n = e.getName();
+                if (e.isDirectory() || n.startsWith("__MACOSX/") || !n.toLowerCase(Locale.US).endsWith(".apk")) {
+                    continue;
                 }
+                idx++;
+                String leaf = n.contains("/") ? n.substring(n.lastIndexOf('/') + 1) : n;
+                File dst = new File(dstDir, leaf);
+                if (dst.exists()) dst = new File(dstDir, idx + "_" + leaf);
+                copyStreamToFile(zf.getInputStream(e), dst);
+                result.add(dst);
             }
+        }
+        return result;
+    }
 
-            if (totalStubbedAds > 0 || totalStubbedTg > 0 || totalNeutralizedStrings > 0 || verboseHeader) {
-                log.onLog("   Summary -> Ad stubs: " + totalStubbedAds
-                        + " | TG popups: " + totalStubbedTg
-                        + " | URLs neutralized: " + totalNeutralizedStrings);
+    private static File selectBaseApk(List<File> apks) {
+        for (File f : apks) {
+            if ("base.apk".equalsIgnoreCase(f.getName())) return f;
+        }
+        for (File f : apks) {
+            String lower = f.getName().toLowerCase(Locale.US);
+            if (!lower.contains("config.") && !lower.startsWith("split_") && apkContainsDex(f)) {
+                return f;
             }
+        }
+        for (File f : apks) {
+            if (apkContainsDex(f)) return f;
+        }
+        return apks.get(0);
+    }
 
-            if (options.alignAndSign) {
-                log.onLog("   Signing (v1 + v2 + v3)...");
-                signApkWithAssetKeystore(context, alignedApk, outputSignedApk);
-            } else {
-                copyFile(alignedApk, outputSignedApk);
+    private static byte[] readZipEntryBytes(File zipPath, String entryName) {
+        try (ZipFile zf = new ZipFile(zipPath)) {
+            ZipEntry e = zf.getEntry(entryName);
+            if (e == null) return null;
+            try (InputStream is = zf.getInputStream(e)) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                copyStream(is, bos);
+                return bos.toByteArray();
             }
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
 
-            if (verboseHeader) {
-                log.onLog("[DONE] Signed APK ready: " + outputSignedApk.getName());
-            }
-        } finally {
-            deleteDir(workDir);
+    private static boolean shouldSkipEntry(ZipEntry entry, String name, Set<String> written) {
+        return entry.isDirectory() || isSignatureMetaInf(name) || written.contains(name);
+    }
+
+    private static boolean isSignatureMetaInf(String name) {
+        if (!name.startsWith("META-INF/")) return false;
+        String upper = name.toUpperCase(Locale.US);
+        return upper.endsWith(".SF") || upper.endsWith(".RSA")
+                || upper.endsWith(".DSA") || upper.endsWith(".EC")
+                || upper.equals("META-INF/MANIFEST.MF");
+    }
+
+    private static boolean isRootDex(String name) {
+        return name.startsWith("classes") && name.endsWith(".dex") && !name.contains("/");
+    }
+
+    private static boolean isNativeLib(String name) {
+        return name.startsWith("lib/") && name.endsWith(".so");
+    }
+
+    private static int parseDexIndex(String name) {
+        if ("classes.dex".equals(name)) return 1;
+        try {
+            String num = name.substring("classes".length(), name.length() - ".dex".length());
+            return Integer.parseInt(num);
+        } catch (Exception e) {
+            return 1;
         }
     }
 
@@ -278,22 +461,36 @@ public class ApkRepackerSigner {
         try (ZipFile zf = new ZipFile(apkFile)) {
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
-                String n = en.nextElement().getName();
-                if (n.startsWith("classes") && n.endsWith(".dex") && !n.contains("/")) {
-                    return true;
-                }
+                if (isRootDex(en.nextElement().getName())) return true;
             }
         } catch (Exception ignored) {}
         return false;
     }
 
+    private static void writeAlignedBytesEntry(
+            ZipOutputStream zos, CountingOutputStream cos,
+            String name, byte[] data, boolean stored, int alignment
+    ) throws IOException {
+        ZipEntry newEntry = new ZipEntry(name);
+        if (stored) {
+            newEntry.setMethod(ZipEntry.STORED);
+            newEntry.setSize(data.length);
+            newEntry.setCompressedSize(data.length);
+            CRC32 crc = new CRC32();
+            crc.update(data);
+            newEntry.setCrc(crc.getValue());
+            applyAlignmentPadding(zos, cos, newEntry, name, alignment);
+        } else {
+            newEntry.setMethod(ZipEntry.DEFLATED);
+        }
+        zos.putNextEntry(newEntry);
+        zos.write(data);
+        zos.closeEntry();
+    }
+
     private static void writeAlignedFileEntry(
-            ZipOutputStream zos,
-            CountingOutputStream cos,
-            String name,
-            File file,
-            boolean stored,
-            int alignment
+            ZipOutputStream zos, CountingOutputStream cos,
+            String name, File file, boolean stored, int alignment
     ) throws IOException {
         ZipEntry newEntry = new ZipEntry(name);
         if (stored) {
@@ -306,7 +503,6 @@ public class ApkRepackerSigner {
         } else {
             newEntry.setMethod(ZipEntry.DEFLATED);
         }
-
         zos.putNextEntry(newEntry);
         try (InputStream is = new FileInputStream(file)) {
             copyStream(is, zos);
@@ -315,20 +511,15 @@ public class ApkRepackerSigner {
     }
 
     private static void writeAlignedZipStreamEntry(
-            ZipOutputStream zos,
-            CountingOutputStream cos,
-            ZipFile zipFile,
-            ZipEntry srcEntry,
-            boolean stored,
-            int alignment
+            ZipOutputStream zos, CountingOutputStream cos,
+            ZipFile zipFile, ZipEntry srcEntry, String targetName,
+            boolean stored, int alignment
     ) throws IOException {
-        String name = srcEntry.getName();
-        ZipEntry newEntry = new ZipEntry(name);
+        ZipEntry newEntry = new ZipEntry(targetName);
         if (stored) {
             long size = srcEntry.getSize();
             long crc = srcEntry.getCrc();
             if (size < 0 || crc < 0) {
-                // Rare fallback: compute size & CRC via stream pass
                 CRC32 calc = new CRC32();
                 long total = 0;
                 try (InputStream is = zipFile.getInputStream(srcEntry)) {
@@ -346,11 +537,10 @@ public class ApkRepackerSigner {
             newEntry.setSize(size);
             newEntry.setCompressedSize(size);
             newEntry.setCrc(crc);
-            applyAlignmentPadding(zos, cos, newEntry, name, alignment);
+            applyAlignmentPadding(zos, cos, newEntry, targetName, alignment);
         } else {
             newEntry.setMethod(ZipEntry.DEFLATED);
         }
-
         zos.putNextEntry(newEntry);
         try (InputStream is = zipFile.getInputStream(srcEntry)) {
             copyStream(is, zos);
@@ -359,11 +549,8 @@ public class ApkRepackerSigner {
     }
 
     private static void applyAlignmentPadding(
-            ZipOutputStream zos,
-            CountingOutputStream cos,
-            ZipEntry entry,
-            String name,
-            int alignment
+            ZipOutputStream zos, CountingOutputStream cos,
+            ZipEntry entry, String name, int alignment
     ) throws IOException {
         if (alignment > 0) {
             zos.flush();
@@ -371,33 +558,9 @@ public class ApkRepackerSigner {
             long dataStart = cos.getCount() + 30 + nameLen;
             int remainder = (int) (dataStart % alignment);
             if (remainder != 0) {
-                int pad = alignment - remainder;
-                entry.setExtra(new byte[pad]);
+                entry.setExtra(new byte[alignment - remainder]);
             }
         }
-    }
-
-    public static void signApkWithAssetKeystore(Context context, File inputApk, File outputApk) throws Exception {
-        KeyStore ks = KeyStore.getInstance("PKCS12");
-        try (InputStream is = context.getAssets().open("detor_signer.p12")) {
-            ks.load(is, "detorlab".toCharArray());
-        }
-        String alias = ks.aliases().nextElement();
-        PrivateKey privateKey = (PrivateKey) ks.getKey(alias, "detorlab".toCharArray());
-        X509Certificate cert = (X509Certificate) ks.getCertificate(alias);
-
-        ApkSigner.SignerConfig signerConfig = new ApkSigner.SignerConfig.Builder(
-                "detor", privateKey, Collections.singletonList(cert)).build();
-
-        ApkSigner signer = new ApkSigner.Builder(Collections.singletonList(signerConfig))
-                .setInputApk(inputApk)
-                .setOutputApk(outputApk)
-                .setV1SigningEnabled(true)
-                .setV2SigningEnabled(true)
-                .setV3SigningEnabled(true)
-                .setMinSdkVersion(21)
-                .build();
-        signer.sign();
     }
 
     private static long computeFileCrc32(File file) throws IOException {
@@ -405,9 +568,7 @@ public class ApkRepackerSigner {
         try (InputStream is = new FileInputStream(file)) {
             byte[] buf = new byte[65536];
             int len;
-            while ((len = is.read(buf)) > 0) {
-                crc.update(buf, 0, len);
-            }
+            while ((len = is.read(buf)) > 0) crc.update(buf, 0, len);
         }
         return crc.getValue();
     }
@@ -425,9 +586,7 @@ public class ApkRepackerSigner {
     private static void copyStream(InputStream is, OutputStream os) throws IOException {
         byte[] buf = new byte[65536];
         int len;
-        while ((len = is.read(buf)) > 0) {
-            os.write(buf, 0, len);
-        }
+        while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
     }
 
     private static void copyStreamToFile(InputStream is, File out) throws IOException {
@@ -463,26 +622,9 @@ public class ApkRepackerSigner {
             return count;
         }
 
-        @Override
-        public void write(int b) throws IOException {
-            out.write(b);
-            count++;
-        }
-
-        @Override
-        public void write(byte[] b, int off, int len) throws IOException {
-            out.write(b, off, len);
-            count += len;
-        }
-
-        @Override
-        public void flush() throws IOException {
-            out.flush();
-        }
-
-        @Override
-        public void close() throws IOException {
-            out.close();
-        }
+        @Override public void write(int b) throws IOException { out.write(b); count++; }
+        @Override public void write(byte[] b, int off, int len) throws IOException { out.write(b, off, len); count += len; }
+        @Override public void flush() throws IOException { out.flush(); }
+        @Override public void close() throws IOException { out.close(); }
     }
 }

@@ -12,7 +12,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Target APK / Split Bundle Card -->
+        <!-- Target Selection Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -23,7 +23,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="On-Device Ad &amp; Split APK Patcher"
+                android:text="Universal Anti-Split &amp; Ad Patcher"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -88,18 +88,28 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Patching Engine Modules (v1.2)"
+                android:text="Core Ad &amp; Output Engine (v2.0)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/swAdSdks"
+                android:id="@+id/swMergeUniversal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:checked="true"
-                android:text="Stub 40+ Ad SDKs (AdMob, AppLovin MAX, Unity, IronSource, Pangle, Bigo, BidMachine, Vungle, Fyber, Mintegral...)"
+                android:text="Anti-Split Merge -&gt; Single Standalone .APK (Direct install on ANY phone!)"
+                android:textColor="@color/accent_emerald"
+                android:textSize="12sp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swAdSdks"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="true"
+                android:text="Stub 40+ Ad SDKs (AdMob, AppLovin MAX, Unity, IronSource, Pangle, Bigo, Vungle...)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -107,9 +117,19 @@
                 android:id="@+id/swAdUrls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:checked="true"
                 android:text="Neutralize AdMob Unit IDs &amp; 45+ Ad/Tracker Domains (127.0.0.1)"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swManifestAds"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="true"
+                android:text="Disable Ad Activities &amp; Services in Binary AndroidManifest.xml"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -117,9 +137,53 @@
                 android:id="@+id/swTelegramPopups"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:checked="true"
                 android:text="Remove Telegram Join Popups &amp; t.me Redirects"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="10dp"
+                android:background="@color/stroke_subtle" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Advanced MT-Style Mods"
+                android:textColor="@color/accent_purple"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swFlagSecure"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="false"
+                android:text="Bypass Screenshot Block (Remove FLAG_SECURE in DEX)"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swAllowBackup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="false"
+                android:text="Force Enable android:allowBackup=true in Manifest"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swDebuggable"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="false"
+                android:text="Force Enable android:debuggable=true (Developer Mode)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -127,24 +191,46 @@
                 android:id="@+id/swAlignSign"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:checked="true"
-                android:text="ZipAlign (4/4096-byte) &amp; Sign All Splits (APK Signature v1/v2/v3)"
+                android:text="ZipAlign (4/4096-byte) &amp; Sign (v1/v2/v3 Keystore)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRunPatch"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="Remove Ads &amp; Build Patched APK / APKS"
-                android:textColor="@color/bg_primary"
-                android:textStyle="bold"
-                app:backgroundTint="@color/accent_emerald"
-                app:icon="@drawable/ic_wrench"
-                app:iconTint="@color/bg_primary"
-                app:cornerRadius="10dp" />
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRunPatch"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:text="Patch &amp; Build APK"
+                    android:textColor="@color/bg_primary"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/accent_emerald"
+                    app:icon="@drawable/ic_wrench"
+                    app:iconTint="@color/bg_primary"
+                    app:cornerRadius="10dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAntiSplitOnly"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="8dp"
+                    android:text="Anti-Split"
+                    android:textSize="12sp"
+                    android:textColor="@color/accent_amber"
+                    app:strokeColor="@color/accent_amber"
+                    app:icon="@drawable/ic_merge"
+                    app:iconSize="16dp"
+                    app:iconTint="@color/accent_amber"
+                    app:cornerRadius="10dp" />
+            </LinearLayout>
 
             <ProgressBar
                 android:id="@+id/progressPatch"
@@ -180,7 +266,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Tip: Agar original app phone mein installed hai toh pehle Uninstall Original tap karein, phir Install Patched tap karein."
+                android:text="Ready to share! Single standalone .APK kisi bhi doosre phone par direct tap karke install ho jayega."
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 
@@ -195,7 +281,7 @@
                     android:layout_width="0dp"
                     android:layout_height="42dp"
                     android:layout_weight="1"
-                    android:text="Install Patched"
+                    android:text="Install APK"
                     android:textSize="12sp"
                     android:textColor="@color/bg_primary"
                     app:backgroundTint="@color/accent_emerald"
@@ -211,7 +297,7 @@
                     android:layout_height="42dp"
                     android:layout_weight="1"
                     android:layout_marginStart="8dp"
-                    android:text="Share File"
+                    android:text="Share APK"
                     android:textSize="12sp"
                     android:textColor="@color/accent_cyan"
                     app:strokeColor="@color/accent_cyan"
@@ -242,7 +328,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Patcher &amp; Installer Console Log"
+            android:text="Patcher &amp; Anti-Split Console Log"
             android:textColor="@color/text_secondary"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -257,7 +343,7 @@
             android:padding="12dp"
             android:background="@drawable/bg_terminal"
             android:fontFamily="monospace"
-            android:text="[DetorPatcher v1.2] Ready. Supports single .APK &amp; Split .APKS/.XAPK bundles."
+            android:text="[DetorPatcher v2.0] Ready. Anti-Split outputs universal single .APK for direct install on any phone."
             android:textColor="#A7F3D0"
             android:textSize="11sp"
             android:textIsSelectable="true" />

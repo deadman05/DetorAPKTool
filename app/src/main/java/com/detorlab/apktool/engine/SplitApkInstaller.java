@@ -19,10 +19,6 @@ import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/**
- * Native Android PackageInstaller Session installer for .APKS, .XAPK, .APKM and .APK files.
- * Streams every split APK directly into a single atomic install session (zero root needed).
- */
 public class SplitApkInstaller {
 
     public interface LogCallback {
@@ -100,7 +96,6 @@ public class SplitApkInstaller {
                 }
             }
 
-            // Explicit Intent required on Android 14+ with FLAG_MUTABLE
             Intent callbackIntent = new Intent(context, InstallResultReceiver.class);
             callbackIntent.setAction(InstallResultReceiver.ACTION_INSTALL_COMPLETE);
 
@@ -137,8 +132,6 @@ public class SplitApkInstaller {
     private static void copyStream(InputStream is, OutputStream os) throws Exception {
         byte[] buf = new byte[65536];
         int len;
-        while ((len = is.read(buf)) > 0) {
-            os.write(buf, 0, len);
-        }
+        while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
     }
 }

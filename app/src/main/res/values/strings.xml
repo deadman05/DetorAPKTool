@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Detor APK Tool</string>
     <string name="nav_scanner">Scanner</string>
-    <string name="nav_patcher">Ad Remover</string>
+    <string name="nav_patcher">Patcher</string>
     <string name="nav_inspector">Inspector</string>
     <string name="nav_apps">Apps</string>
 </resources>
