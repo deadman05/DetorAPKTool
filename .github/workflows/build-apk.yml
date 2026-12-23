@@ -26,14 +26,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Generate Release Signing Keystore
+      - name: Verify Permanent Release Signing Keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore app/release.keystore \
-            -alias detorlab \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass detorlab123 -keypass detorlab123 \
-            -dname "CN=DetorLab, OU=Mobile, O=DetorLab, L=India, C=IN"
+          if [ -f app/release.keystore ]; then
+            echo "Using permanent release keystore (app/release.keystore)"
+            keytool -list -keystore app/release.keystore -storetype PKCS12 -storepass detorlab123
+          else
+            echo "Fallback: generating release keystore"
+            keytool -genkeypair -v \
+              -keystore app/release.keystore -storetype PKCS12 \
+              -alias detorlab \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass detorlab123 -keypass detorlab123 \
+              -dname "CN=DetorLab, OU=Mobile, O=DetorLab, L=India, C=IN"
+          fi
 
       - name: Build Debug & Release APKs
         run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
@@ -41,13 +47,13 @@ jobs:
       - name: Rename Output APKs
         run: |
           mkdir -p output-apks
-          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v1.0-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v1.0-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v1.1-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v1.1-release.apk
           ls -lh output-apks/
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DetorAPKTool-v1.0-APKs
+          name: DetorAPKTool-v1.1-APKs
           path: output-apks/*.apk
           retention-days: 30

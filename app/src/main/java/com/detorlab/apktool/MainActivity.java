@@ -91,7 +91,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView credit = new TextView(this);
         credit.setPadding(0, 28, 0, 0);
-        credit.setText("Detor APK Tool v1.0\nDeveloped by @iTsDetor | @DetorLab\nBuilt with dexlib2 + Android apksig");
+        credit.setText("Detor APK Tool v1.1\nDeveloped by @iTsDetor | @DetorLab\nBuilt with dexlib2 + Android apksig");
         credit.setTextSize(12f);
         layout.addView(credit);
 

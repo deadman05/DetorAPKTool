@@ -50,7 +50,6 @@
                 app:cornerRadius="8dp" />
         </LinearLayout>
 
-        <!-- Patch Options -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -62,7 +61,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Patching Engine Modules"
+                android:text="Patching Engine Modules (v1.1)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -73,7 +72,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:checked="true"
-                android:text="Stub Ad SDK Methods (AdMob, Unity, AppLovin, Meta, IronSource, StartApp, Pangle)"
+                android:text="Stub 40+ Ad SDKs (AdMob, AppLovin MAX, Unity, IronSource, Pangle, Bigo, BidMachine, Vungle, Fyber, Mintegral...)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -83,7 +82,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:checked="true"
-                android:text="Neutralize Ad &amp; Tracker URLs in DEX (127.0.0.1)"
+                android:text="Neutralize AdMob Unit IDs &amp; 45+ Ad/Tracker Domains (127.0.0.1)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -130,7 +129,6 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Output Actions -->
         <LinearLayout
             android:id="@+id/layoutPatchOutput"
             android:layout_width="match_parent"
@@ -183,7 +181,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Live Terminal Log -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -203,7 +200,7 @@
             android:padding="12dp"
             android:background="@drawable/bg_terminal"
             android:fontFamily="monospace"
-            android:text="[DetorPatcher] Ready. Select an APK to begin."
+            android:text="[DetorPatcher v1.1] Ready. Select an APK to begin."
             android:textColor="#A7F3D0"
             android:textSize="11sp"
             android:textIsSelectable="true" />

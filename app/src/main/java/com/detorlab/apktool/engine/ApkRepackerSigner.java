@@ -71,10 +71,10 @@ public class ApkRepackerSigner {
                 }
 
                 byte[] entryData;
-                if (name.startsWith("classes") && name.endsWith(".dex")) {
+                if (name.startsWith("classes") && name.endsWith(".dex") && !name.contains("/")) {
                     log.onLog("[2/4] Scanning & Patching " + name + "...");
-                    File rawDex = new File(workDir, name.replace("/", "_"));
-                    File patchedDex = new File(workDir, "p_" + name.replace("/", "_"));
+                    File rawDex = new File(workDir, name);
+                    File patchedDex = new File(workDir, "p_" + name);
                     copyStreamToFile(zipFile.getInputStream(entry), rawDex);
 
                     DexAdPatcher.DexStats st = DexAdPatcher.patchDexFile(rawDex, patchedDex, options);
@@ -88,7 +88,7 @@ public class ApkRepackerSigner {
                                 + " TG popups, " + st.neutralizedStrings + " strings");
                         entryData = readFileBytes(patchedDex);
                     } else {
-                        log.onLog("      -> No ad hooks matched in " + name);
+                        log.onLog("      -> Clean (0 ad hooks) in " + name);
                         entryData = readFileBytes(rawDex);
                     }
                     rawDex.delete();
@@ -107,6 +107,7 @@ public class ApkRepackerSigner {
                 }
 
                 writeAlignedEntry(zos, cos, name, entryData, mustStore, alignment);
+                entryData = null;
             }
         }
 

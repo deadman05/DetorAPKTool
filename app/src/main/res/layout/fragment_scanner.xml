@@ -12,7 +12,6 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Pick APK Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -32,7 +31,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Install karne se pehle kisi bhi APK ke virus indicators, ad SDKs, Telegram popups aur signature ko deep scan karein."
+                android:text="Install karne se pehle kisi bhi APK ke virus indicators, 40+ ad SDKs, Telegram popups aur signature ko deep scan karein."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -77,7 +76,6 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Empty State -->
         <TextView
             android:id="@+id/tvEmptyScanner"
             android:layout_width="match_parent"
@@ -88,7 +86,6 @@
             android:textColor="@color/text_muted"
             android:textSize="13sp" />
 
-        <!-- Report Container -->
         <LinearLayout
             android:id="@+id/layoutReport"
             android:layout_width="match_parent"
@@ -97,7 +94,6 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <!-- Score & Overview Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -131,7 +127,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="com.example.app • v1.0 • 12 MB"
+                            android:text="com.example.app"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -206,7 +202,6 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <!-- Security & Spyware Indicators -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -233,7 +228,6 @@
                     android:lineSpacingExtra="3dp" />
             </LinearLayout>
 
-            <!-- Ad SDKs & Trackers -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -260,7 +254,6 @@
                     android:lineSpacingExtra="3dp" />
             </LinearLayout>
 
-            <!-- Telegram Popups & Links -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -287,7 +280,6 @@
                     android:lineSpacingExtra="3dp" />
             </LinearLayout>
 
-            <!-- High-Risk Permissions -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -314,7 +306,6 @@
                     android:lineSpacingExtra="3dp" />
             </LinearLayout>
 
-            <!-- Signature & Hashes -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

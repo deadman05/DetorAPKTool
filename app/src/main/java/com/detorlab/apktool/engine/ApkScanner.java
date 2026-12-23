@@ -46,22 +46,35 @@ public class ApkScanner {
 
     static {
         AD_SDK_SIGNATURES.put("Lcom/google/android/gms/ads/", "Google AdMob / Play Ads");
+        AD_SDK_SIGNATURES.put("Lcom/google/unity/ads/", "Google Unity AdMob Bridge");
         AD_SDK_SIGNATURES.put("Lcom/google/ads/", "Google Legacy Ads");
-        AD_SDK_SIGNATURES.put("Lcom/unity3d/services/ads/", "Unity Ads");
+        AD_SDK_SIGNATURES.put("Lcom/unity3d/services/", "Unity Ads / Services");
         AD_SDK_SIGNATURES.put("Lcom/unity3d/ads/", "Unity Ads SDK");
+        AD_SDK_SIGNATURES.put("Lcom/unity3d/mediation/", "Unity LevelPlay Mediation");
         AD_SDK_SIGNATURES.put("Lcom/applovin/", "AppLovin / MAX Ads");
         AD_SDK_SIGNATURES.put("Lcom/facebook/ads/", "Meta Audience Network");
-        AD_SDK_SIGNATURES.put("Lcom/ironsource/mediationsdk/", "IronSource Ads");
+        AD_SDK_SIGNATURES.put("Lcom/ironsource/", "IronSource / LevelPlay Ads");
         AD_SDK_SIGNATURES.put("Lcom/startapp/sdk/ads/", "StartApp / Start.io Ads");
         AD_SDK_SIGNATURES.put("Lcom/bytedance/sdk/openadsdk/", "Pangle (ByteDance) Ads");
         AD_SDK_SIGNATURES.put("Lcom/vungle/", "Vungle / Liftoff Ads");
-        AD_SDK_SIGNATURES.put("Lcom/chartboost/sdk/", "Chartboost Ads");
-        AD_SDK_SIGNATURES.put("Lcom/inmobi/ads/", "InMobi Ads");
-        AD_SDK_SIGNATURES.put("Lcom/mbridge/msdk/", "Mintegral Ads");
+        AD_SDK_SIGNATURES.put("Lcom/chartboost/", "Chartboost Ads");
+        AD_SDK_SIGNATURES.put("Lcom/inmobi/", "InMobi Ads");
+        AD_SDK_SIGNATURES.put("Lcom/mbridge/msdk/", "Mintegral (Mbridge) Ads");
         AD_SDK_SIGNATURES.put("Lcom/tapjoy/", "Tapjoy Ads");
         AD_SDK_SIGNATURES.put("Lcom/yandex/mobile/ads/", "Yandex Mobile Ads");
-        AD_SDK_SIGNATURES.put("Lcom/adcolony/sdk/", "AdColony Ads");
+        AD_SDK_SIGNATURES.put("Lcom/adcolony/", "AdColony Ads");
         AD_SDK_SIGNATURES.put("Lcom/huawei/hms/ads/", "Huawei Ads Kit");
+        AD_SDK_SIGNATURES.put("Lcom/cleversolutions/", "CAS.AI Ad Mediation");
+        AD_SDK_SIGNATURES.put("Lcom/appodeal/", "Appodeal Ads");
+        AD_SDK_SIGNATURES.put("Lsg/bigo/ads/", "Bigo Ads");
+        AD_SDK_SIGNATURES.put("Lcom/fyber/", "Fyber / Digital Turbine Ads");
+        AD_SDK_SIGNATURES.put("Lio/bidmachine/", "BidMachine Ads");
+        AD_SDK_SIGNATURES.put("Lcom/moloco/sdk/", "Moloco Ads");
+        AD_SDK_SIGNATURES.put("Lcom/anythink/", "TopOn / AnyThink Ads");
+        AD_SDK_SIGNATURES.put("Lcom/tradplus/", "TradPlus Ads");
+        AD_SDK_SIGNATURES.put("Lcom/amazon/aps/ads/", "Amazon APS Ads");
+        AD_SDK_SIGNATURES.put("Lcom/smaato/sdk/", "Smaato Ads");
+        AD_SDK_SIGNATURES.put("Lcom/ogury/", "Ogury Ads");
 
         TRACKER_SIGNATURES.put("Lcom/google/firebase/analytics/", "Firebase Analytics");
         TRACKER_SIGNATURES.put("Lcom/appsflyer/", "AppsFlyer Attribution");
@@ -73,6 +86,7 @@ public class ApkScanner {
         TRACKER_SIGNATURES.put("Lcom/amplitude/", "Amplitude Analytics");
         TRACKER_SIGNATURES.put("Lcom/clevertap/", "CleverTap Tracker");
         TRACKER_SIGNATURES.put("Lcom/facebook/appevents/", "Facebook AppEvents Tracker");
+        TRACKER_SIGNATURES.put("Lcom/tenjin/", "Tenjin Attribution Tracker");
 
         HIGH_RISK_PERMISSIONS.put("android.permission.READ_SMS", "SMS messages padh sakta hai (OTP theft risk)");
         HIGH_RISK_PERMISSIONS.put("android.permission.SEND_SMS", "Background mein paid/spam SMS bhej sakta hai");
@@ -173,7 +187,7 @@ public class ApkScanner {
     private static void scanDexStream(InputStream is, ScanReport report) {
         try {
             DexBackedDexFile dexFile = DexBackedDexFile.fromInputStream(
-                    Opcodes.getDefault(), new BufferedInputStream(is));
+                    Opcodes.forApi(30), new BufferedInputStream(is));
 
             boolean foundBotApi = false;
             boolean foundDiscordWebhook = false;

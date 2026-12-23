@@ -92,6 +92,7 @@ public class AppsFragment extends Fragment {
                 item.apkPath = ai.sourceDir;
                 item.sizeBytes = apk.length();
                 item.isSystemApp = false;
+                item.isSplitApk = (ai.splitSourceDirs != null && ai.splitSourceDirs.length > 0);
                 item.icon = ai.loadIcon(pm);
                 list.add(item);
             }
@@ -137,7 +138,7 @@ public class AppsFragment extends Fragment {
         public void onBindViewHolder(@NonNull VH h, int position) {
             InstalledAppInfo app = filteredApps.get(position);
             h.ivIcon.setImageDrawable(app.icon);
-            h.tvName.setText(app.appName);
+            h.tvName.setText(app.appName + (app.isSplitApk ? " [Split]" : ""));
             h.tvPkg.setText(app.packageName + " • v" + app.versionName);
             h.tvSize.setText(FileHelper.formatSize(app.sizeBytes));
 
@@ -151,6 +152,9 @@ public class AppsFragment extends Fragment {
 
             h.btnPatch.setOnClickListener(v -> {
                 SharedApkState.setCurrentApk(new File(app.apkPath), app.appName + ".apk");
+                if (app.isSplitApk) {
+                    Toast.makeText(getContext(), "Note: Yeh Split APK hai. Patch ke baad standalone install ke liye full merged APK use karein.", Toast.LENGTH_LONG).show();
+                }
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).switchToTab(R.id.nav_patcher);
                 }

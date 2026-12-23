@@ -9,5 +9,6 @@ public class InstalledAppInfo {
     public String apkPath;
     public long sizeBytes;
     public boolean isSystemApp;
+    public boolean isSplitApk;
     public Drawable icon;
 }

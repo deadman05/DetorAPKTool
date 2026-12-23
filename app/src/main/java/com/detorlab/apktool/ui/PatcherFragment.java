@@ -124,7 +124,7 @@ public class PatcherFragment extends Fragment {
         btnRunPatch.setEnabled(false);
         progressPatch.setVisibility(View.VISIBLE);
         layoutPatchOutput.setVisibility(View.GONE);
-        tvPatchLog.setText("[DetorPatcher] Starting patch pipeline...");
+        tvPatchLog.setText("[DetorPatcher v1.1] Starting patch pipeline...");
 
         executor.execute(() -> {
             try {

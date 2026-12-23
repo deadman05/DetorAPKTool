@@ -17,6 +17,7 @@ import org.jf.dexlib2.iface.reference.Reference;
 import org.jf.dexlib2.iface.reference.StringReference;
 import org.jf.dexlib2.iface.value.EncodedValue;
 import org.jf.dexlib2.iface.value.StringEncodedValue;
+import org.jf.dexlib2.immutable.ImmutableDexFile;
 import org.jf.dexlib2.immutable.ImmutableMethod;
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x;
@@ -48,10 +49,11 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * v1.1 Upgraded DEX Bytecode Patcher:
+ * v1.1 Fixed & Upgraded DEX Bytecode Patcher:
+ *  - Eagerly materializes DexRewriter via ImmutableDexFile.of() (fixes lazy-evaluation 0-match bug!)
  *  - 40+ Android, Unity & Game Mediation Ad SDKs
  *  - Crash-safe Void & Boolean (return false) method stubbing
- *  - AdMob Ad Unit ID (ca-app-pub-xxx/yyy) & 50+ Ad Domain Neutralizer
+ *  - AdMob Ad Unit ID (ca-app-pub-xxx/yyy) & 45+ Ad Domain Neutralizer
  *  - Telegram Join Popup & Redirect Remover
  */
 public class DexAdPatcher {
@@ -94,9 +96,9 @@ public class DexAdPatcher {
         "Lcom/yandex/mobile/ads/",
         "Lcom/adcolony/",
         "Lcom/huawei/hms/ads/",
-        "Lcom/cleversolutions/ads/",
+        "Lcom/cleversolutions/",
         "Lcom/cas/",
-        "Lcom/appodeal/ads/",
+        "Lcom/appodeal/",
         "Lsg/bigo/ads/",
         "Lcom/fyber/",
         "Lcom/digitalturbine/",
@@ -124,7 +126,8 @@ public class DexAdPatcher {
         "loadNativeAd", "loadAppOpenAd", "showAppOpenAd", "requestAd", "fetchAd",
         "preload", "preloadAd", "startAutoRefresh", "display", "displayAd",
         "initialize", "init", "initSdk", "initializeSdk",
-        "isLoaded", "isReady", "isAdReady", "hasAd", "canShow", "isInterstitialReady", "isRewardedVideoAvailable"
+        "isLoaded", "isReady", "isAdReady", "hasAd", "canShow",
+        "isInterstitialReady", "isRewardedVideoAvailable"
     ));
 
     private static final String[] AD_METHOD_SUBSTRINGS = {
@@ -188,7 +191,7 @@ public class DexAdPatcher {
         DexStats stats = new DexStats();
         DexBackedDexFile dexFile;
         try (InputStream is = new BufferedInputStream(new FileInputStream(inputDex))) {
-            dexFile = DexBackedDexFile.fromInputStream(Opcodes.getDefault(), is);
+            dexFile = DexBackedDexFile.fromInputStream(Opcodes.forApi(30), is);
         }
 
         DexRewriter rewriter = new DexRewriter(new RewriterModule() {
@@ -197,52 +200,51 @@ public class DexAdPatcher {
                 return new MethodRewriter(rewriters) {
                     @Override
                     public Method rewrite(Method method) {
-                        Method base = super.rewrite(method);
-                        MethodImplementation impl = base.getImplementation();
-                        if (impl == null) return base;
+                        MethodImplementation origImpl = method.getImplementation();
+                        if (origImpl == null) return super.rewrite(method);
 
-                        String mName = base.getName();
+                        String mName = method.getName();
                         if (SAFE_SKIP_METHODS.contains(mName)) {
-                            return base;
+                            return super.rewrite(method);
                         }
 
-                        if (options.stubAdSdks && shouldStubAdMethod(base)) {
-                            MethodImplementation stub = buildSafeStub(base);
+                        if (options.stubAdSdks && shouldStubAdMethod(method)) {
+                            MethodImplementation stub = buildSafeStub(method);
                             if (stub != null) {
                                 stats.stubbedAdMethods++;
                                 stats.modified = true;
                                 return new ImmutableMethod(
-                                        base.getDefiningClass(),
-                                        base.getName(),
-                                        base.getParameters(),
-                                        base.getReturnType(),
-                                        base.getAccessFlags(),
-                                        base.getAnnotations(),
-                                        base.getHiddenApiRestrictions(),
+                                        method.getDefiningClass(),
+                                        method.getName(),
+                                        method.getParameters(),
+                                        method.getReturnType(),
+                                        method.getAccessFlags(),
+                                        method.getAnnotations(),
+                                        method.getHiddenApiRestrictions(),
                                         stub
                                 );
                             }
                         }
 
-                        if (options.removeTelegramPopups && isTelegramPopupMethod(base)) {
-                            MethodImplementation stub = buildSafeStub(base);
+                        if (options.removeTelegramPopups && isTelegramPopupMethod(method, origImpl)) {
+                            MethodImplementation stub = buildSafeStub(method);
                             if (stub != null) {
                                 stats.stubbedTelegramPopups++;
                                 stats.modified = true;
                                 return new ImmutableMethod(
-                                        base.getDefiningClass(),
-                                        base.getName(),
-                                        base.getParameters(),
-                                        base.getReturnType(),
-                                        base.getAccessFlags(),
-                                        base.getAnnotations(),
-                                        base.getHiddenApiRestrictions(),
+                                        method.getDefiningClass(),
+                                        method.getName(),
+                                        method.getParameters(),
+                                        method.getReturnType(),
+                                        method.getAccessFlags(),
+                                        method.getAnnotations(),
+                                        method.getHiddenApiRestrictions(),
                                         stub
                                 );
                             }
                         }
 
-                        return base;
+                        return super.rewrite(method);
                     }
                 };
             }
@@ -301,15 +303,17 @@ public class DexAdPatcher {
             }
         });
 
-        DexFile rewritten = rewriter.getDexFileRewriter().rewrite(dexFile);
+        // CRITICAL: DexRewriter is lazy — ImmutableDexFile.of() eagerly runs all rewriters!
+        DexFile lazyRewritten = rewriter.getDexFileRewriter().rewrite(dexFile);
+        ImmutableDexFile materialized = ImmutableDexFile.of(lazyRewritten);
+
         if (stats.modified) {
-            DexFileFactory.writeDexFile(outputDex.getAbsolutePath(), rewritten);
+            DexFileFactory.writeDexFile(outputDex.getAbsolutePath(), materialized);
         }
         return stats;
     }
 
     private static boolean shouldStubAdMethod(Method method) {
-        // Crash-safe: only stub void (V) or boolean (Z -> returns false) methods
         String ret = method.getReturnType();
         if (!"V".equals(ret) && !"Z".equals(ret)) return false;
 
@@ -333,16 +337,13 @@ public class DexAdPatcher {
         return false;
     }
 
-    private static boolean isTelegramPopupMethod(Method method) {
+    private static boolean isTelegramPopupMethod(Method method, MethodImplementation impl) {
         String cls = method.getDefiningClass();
         if (cls.startsWith("Landroidx/") || cls.startsWith("Landroid/")
                 || cls.startsWith("Lorg/telegram/") || cls.startsWith("Lkotlin/")) {
             return false;
         }
         if (!"V".equals(method.getReturnType())) return false;
-
-        MethodImplementation impl = method.getImplementation();
-        if (impl == null) return false;
 
         boolean hasTelegramLink = false;
         boolean hasDialogOrIntent = false;
@@ -383,7 +384,6 @@ public class DexAdPatcher {
         }
 
         if (options.neutralizeAdUrls) {
-            // Neutralize AdMob Ad Unit IDs (slash format only — never breaks App ID ~)
             if (s.contains("ca-app-pub-") && ADMOB_UNIT_PATTERN.matcher(s).find()) {
                 return ADMOB_UNIT_PATTERN.matcher(s).replaceAll("ca-app-pub-0000000000000000/0000000000");
             }
