@@ -26,7 +26,9 @@ import com.detorlab.apktool.engine.ApkDiffEngine;
 import com.detorlab.apktool.engine.ApkRepackerSigner;
 import com.detorlab.apktool.engine.ApkScanner;
 import com.detorlab.apktool.engine.DexAdPatcher;
+import com.detorlab.apktool.engine.CustomHookStore;
 import com.detorlab.apktool.engine.ElfArm64Patcher;
+import com.detorlab.apktool.engine.NativeAutoHookEngine;
 import com.detorlab.apktool.engine.SmartModScanner;
 import com.detorlab.apktool.engine.SplitApkInstaller;
 import com.detorlab.apktool.model.ScanReport;
@@ -62,8 +64,11 @@ public class ModEditorFragment extends Fragment {
     private MaterialButton btnPickRemovePerms, btnBuildModdedApk, btnBuildEditedApk, btnExportIl2cpp, btnModUninstallOrig;
     private TextView tvNativeTarget, tvNativeQueueSummary, tvAssetEditorSummary;
     private EditText etNativeOffset, etNativeCustomHex;
-    private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk, btnSelectIapHooksDialog;
-    private CheckBox cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
+    private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk, btnSelectIapHooksDialog, btnPickAutoNativeHooks1Click;
+    private CheckBox cbAutoNative1Click, cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
+    private NativeAutoHookEngine.AutoScanReport lastAutoNativeReport;
+    private File lastAutoNativeFile;
+    private boolean userCustomizedNativeHooks = false;
 
     // 1-Click Toggle States
     private boolean modNoAds = true;
@@ -88,6 +93,25 @@ public class ModEditorFragment extends Fragment {
     private final List<ElfArm64Patcher.NativePatchRule> nativePatchQueue = new ArrayList<>();
     private final Map<String, byte[]> customAssetQueue = new LinkedHashMap<>();
     private String pendingReplaceAssetPath = null;
+
+    private final ActivityResultLauncher<String[]> hookPackImportPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null) return;
+                executor.execute(() -> {
+                    try {
+                        File copied = FileHelper.copyUriToCache(requireContext(), uri);
+                        String json = new String(readFileAllBytes(copied), StandardCharsets.UTF_8);
+                        int count = CustomHookStore.importPackJson(requireContext(), json);
+                        runOnUi(() -> {
+                            appendConsole("[HookPack] Imported " + count + " custom hook(s)!");
+                            Toast.makeText(getContext(), "Imported " + count + " hook(s)!", Toast.LENGTH_LONG).show();
+                            lastAutoNativeReport = null;
+                        });
+                    } catch (Exception e) {
+                        runOnUi(() -> Toast.makeText(getContext(), "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                });
+            });
 
     private final ActivityResultLauncher<String[]> replaceAssetPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -250,6 +274,8 @@ public class ModEditorFragment extends Fragment {
         btnPickArm64Preset = v.findViewById(R.id.btnPickArm64Preset);
         btnBuildNativeApk = v.findViewById(R.id.btnBuildNativeApk);
         btnSelectIapHooksDialog = v.findViewById(R.id.btnSelectIapHooksDialog);
+        cbAutoNative1Click = v.findViewById(R.id.cbAutoNative1Click);
+        btnPickAutoNativeHooks1Click = v.findViewById(R.id.btnPickAutoNativeHooks1Click);
         cbQuickClone1Click = v.findViewById(R.id.cbQuickClone1Click);
         cbNativeInclude1Click = v.findViewById(R.id.cbNativeInclude1Click);
         cbNativeQuickClone = v.findViewById(R.id.cbNativeQuickClone);
@@ -323,6 +349,10 @@ public class ModEditorFragment extends Fragment {
         btnSelectIapHooksDialog.setOnClickListener(view -> openSelectIapHooksDialog());
         v.findViewById(R.id.btnXrefScanNative).setOnClickListener(view -> openArm64XrefPrompt());
         v.findViewById(R.id.btnDisasmOffset).setOnClickListener(view -> openDisasmCurrentOffset());
+        btnPickAutoNativeHooks1Click.setOnClickListener(view -> runUniversalAutoNativeDiscovery(true));
+        v.findViewById(R.id.btnAutoDiscoverNative).setOnClickListener(view -> runUniversalAutoNativeDiscovery(true));
+        v.findViewById(R.id.btnSaveCustomHook).setOnClickListener(view -> saveCurrentManualHookToStore());
+        v.findViewById(R.id.btnManageHookPacks).setOnClickListener(view -> openCustomHookManagerDialog());
 
         v.findViewById(R.id.btnModPickApk).setOnClickListener(view -> modApkPicker.launch(new String[]{"*/*"}));
         v.findViewById(R.id.btnScanModHooks).setOnClickListener(view -> runSmartModScan());
@@ -542,7 +572,7 @@ public class ModEditorFragment extends Fragment {
             Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
+        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
             Toast.makeText(getContext(), "Kam se kam 1 mod button ON karein", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -551,12 +581,13 @@ public class ModEditorFragment extends Fragment {
         int hpVal = parsePositiveInt(etCustomHpVal.getText().toString(), 999999);
         String brandToast = etBrandToast.getText().toString().trim();
         final boolean quickClone1Click = cbQuickClone1Click != null && cbQuickClone1Click.isChecked();
+        final boolean autoNative1Click = cbAutoNative1Click != null && cbAutoNative1Click.isChecked();
 
         btnBuildModdedApk.setEnabled(false);
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v4.2 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v4.3 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -604,7 +635,43 @@ public class ModEditorFragment extends Fragment {
                         }
                     }
                 }
-                if (!nativePatchQueue.isEmpty()) opts.nativePatches.addAll(nativePatchQueue);
+                if (autoNative1Click) {
+                    if (lastAutoNativeReport == null || !target.equals(lastAutoNativeFile)) {
+                        runOnUi(() -> appendConsole("[AutoNative] Scanning ARM64 .so for Important & Custom hooks..."));
+                        lastAutoNativeReport = NativeAutoHookEngine.autoDiscoverHooks(
+                                requireContext(), target, SharedApkState.getCurrentSplitFiles(),
+                                SharedApkState.getCurrentPackageName(), lastNativeScan);
+                        lastAutoNativeFile = target;
+                        runOnUi(this::updateAutoNativeSummaryUi);
+                    }
+                    if (lastAutoNativeReport != null) {
+                        int autoAdded = 0;
+                        for (NativeAutoHookEngine.AutoNativeHook ah : lastAutoNativeReport.hooks) {
+                            if (ah.selected) {
+                                opts.nativePatches.add(ah.toPatchRule());
+                                autoAdded++;
+                            }
+                        }
+                        final int finalAutoAdded = autoAdded;
+                        runOnUi(() -> appendConsole("[AutoNative] Auto-injected " + finalAutoAdded
+                                + " native ARM64 hook(s) (Profile:" + lastAutoNativeReport.verifiedProfileHits
+                                + ", XREF:" + lastAutoNativeReport.xrefAutoHits
+                                + ", Sym:" + lastAutoNativeReport.symbolAutoHits
+                                + ", Custom:" + lastAutoNativeReport.customCount + ")"));
+                    }
+                }
+                if (!nativePatchQueue.isEmpty()) {
+                    for (ElfArm64Patcher.NativePatchRule manualRule : nativePatchQueue) {
+                        boolean dup = false;
+                        for (ElfArm64Patcher.NativePatchRule existing : opts.nativePatches) {
+                            if (existing.libPath.equals(manualRule.libPath) && existing.fileOffset == manualRule.fileOffset) {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup) opts.nativePatches.add(manualRule);
+                    }
+                }
                 if (!customAssetQueue.isEmpty()) opts.customAssetOverrides.putAll(customAssetQueue);
                 if (quickClone1Click) {
                     String basePkg = SharedApkState.getCurrentPackageName();
@@ -1101,7 +1168,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[Unified v4.2] Building Universal APK -> Native:" + nativePatchQueue.size()
+        tvModConsole.setText("[Unified v4.3] Building Universal APK -> Native:" + nativePatchQueue.size()
                 + " | Assets:" + customAssetQueue.size()
                 + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
@@ -1361,6 +1428,271 @@ public class ModEditorFragment extends Fragment {
                 .setPositiveButton("Scroll Down (+0x40)", (d, w) -> showDisasmDialogForBytes(soBytes, Math.min(soBytes.length - 4L, centerOffset + 0x40), titleHint))
                 .setNegativeButton("Close", null)
                 .show();
+    }
+
+
+    // =========================================================================
+    // v4.3 UNIVERSAL AUTO-NATIVE HOOK ENGINE, EXTRA PICKER & CUSTOM HOOK PACKS
+    // =========================================================================
+    private void runUniversalAutoNativeDiscovery(boolean openPickerAfter) {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        progressModScan.setVisibility(View.VISIBLE);
+        appendConsole("[AutoNative v4.3] Auto-discovering Important, Extra & Custom ARM64 hooks...");
+        executor.execute(() -> {
+            try {
+                if (lastNativeScan == null || !target.equals(lastAutoNativeFile)) {
+                    lastNativeScan = ElfArm64Patcher.scanNativeAndAssets(
+                            requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                    if (!lastNativeScan.arm64Libs.isEmpty() && selectedNativeLibPath == null) {
+                        selectedNativeLibPath = lastNativeScan.arm64Libs.get(0);
+                        for (String lib : lastNativeScan.arm64Libs) {
+                            String l = lib.toLowerCase(Locale.US);
+                            if (l.endsWith("libgame.so") || l.endsWith("libil2cpp.so") || l.endsWith("libcocos2dcpp.so")) {
+                                selectedNativeLibPath = lib;
+                                break;
+                            }
+                        }
+                    }
+                }
+                lastAutoNativeReport = NativeAutoHookEngine.autoDiscoverHooks(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(),
+                        SharedApkState.getCurrentPackageName(), lastNativeScan);
+                lastAutoNativeFile = target;
+                userCustomizedNativeHooks = false;
+
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    if (lastNativeScan != null) {
+                        btnPickNativeSymbol.setText("Pick Symbol (" + lastNativeScan.symbols.size() + ")");
+                        if (selectedNativeLibPath != null) {
+                            String leaf = selectedNativeLibPath.substring(selectedNativeLibPath.lastIndexOf('/') + 1);
+                            btnPickNativeLib.setText("Lib: " + leaf);
+                        }
+                    }
+                    syncSelectedAutoHooksToQueue();
+                    updateAutoNativeSummaryUi();
+                    appendConsole("[AutoNative] Found " + lastAutoNativeReport.hooks.size()
+                            + " hook(s) -> Important:" + lastAutoNativeReport.importantCount
+                            + " | Extra:" + lastAutoNativeReport.extraCount
+                            + " | Custom:" + lastAutoNativeReport.customCount);
+                    if (openPickerAfter) {
+                        openAutoNativeHookPickerDialog();
+                    }
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    appendConsole("[AutoNative ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "Auto-scan error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void updateAutoNativeSummaryUi() {
+        if (btnPickAutoNativeHooks1Click == null || lastAutoNativeReport == null) return;
+        int sel = 0;
+        for (NativeAutoHookEngine.AutoNativeHook h : lastAutoNativeReport.hooks) {
+            if (h.selected) sel++;
+        }
+        btnPickAutoNativeHooks1Click.setText("Native / Extra / Custom Hooks (" + sel + "/" + lastAutoNativeReport.hooks.size() + " Active)");
+    }
+
+    private void syncSelectedAutoHooksToQueue() {
+        if (lastAutoNativeReport == null) return;
+        List<ElfArm64Patcher.NativePatchRule> merged = new ArrayList<>();
+        for (NativeAutoHookEngine.AutoNativeHook h : lastAutoNativeReport.hooks) {
+            if (h.selected) merged.add(h.toPatchRule());
+        }
+        for (ElfArm64Patcher.NativePatchRule existing : nativePatchQueue) {
+            boolean managed = false;
+            for (NativeAutoHookEngine.AutoNativeHook h : lastAutoNativeReport.hooks) {
+                if (h.libPath.equals(existing.libPath) && h.fileOffset == existing.fileOffset) {
+                    managed = true;
+                    break;
+                }
+            }
+            if (!managed) merged.add(existing);
+        }
+        nativePatchQueue.clear();
+        nativePatchQueue.addAll(merged);
+        updateNativeQueueUi();
+    }
+
+    private void openAutoNativeHookPickerDialog() {
+        if (lastAutoNativeReport == null || lastAutoNativeReport.hooks.isEmpty()) {
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("No Auto Native Hooks Found")
+                    .setMessage("Is APK mein koi matching ARM64 hook auto-detect nahi hua. Aap apna khud ka Custom Hook add kar sakte hain ya JSON Hook Pack import kar sakte hain.")
+                    .setPositiveButton("+ Add Custom Hook", (d, w) -> openAddCustomHookDialog())
+                    .setNeutralButton("My Hooks / Pack", (d, w) -> openCustomHookManagerDialog())
+                    .setNegativeButton("Close", null)
+                    .show();
+            return;
+        }
+        String[] labels = new String[lastAutoNativeReport.hooks.size()];
+        boolean[] checked = new boolean[lastAutoNativeReport.hooks.size()];
+        for (int i = 0; i < lastAutoNativeReport.hooks.size(); i++) {
+            labels[i] = lastAutoNativeReport.hooks.get(i).displayLine();
+            checked[i] = lastAutoNativeReport.hooks.get(i).selected;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Auto [IMPORTANT] / [EXTRA] / [CUSTOM] Hooks")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
+                    lastAutoNativeReport.hooks.get(which).selected = isChecked;
+                    userCustomizedNativeHooks = true;
+                })
+                .setPositiveButton("Apply Hooks", (d, w) -> {
+                    syncSelectedAutoHooksToQueue();
+                    updateAutoNativeSummaryUi();
+                    appendConsole("[AutoNative] Queue updated -> " + nativePatchQueue.size() + " native patch(es) active.");
+                })
+                .setNeutralButton("+ Add Custom", (d, w) -> openAddCustomHookDialog())
+                .setNegativeButton("Select All Extra", (d, w) -> {
+                    for (NativeAutoHookEngine.AutoNativeHook h : lastAutoNativeReport.hooks) h.selected = true;
+                    userCustomizedNativeHooks = true;
+                    syncSelectedAutoHooksToQueue();
+                    updateAutoNativeSummaryUi();
+                })
+                .show();
+    }
+
+    private void saveCurrentManualHookToStore() {
+        if (selectedNativeLibPath == null || selectedNativeLibPath.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle .so library select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String offText = etNativeOffset.getText().toString().trim();
+        String hexText = etNativeCustomHex.getText().toString().trim();
+        if (offText.isEmpty() || ElfArm64Patcher.parseHexBytes(hexText) == null) {
+            Toast.makeText(getContext(), "Valid Offset aur Hex Bytes daalein pehle", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String leaf = selectedNativeLibPath.contains("/")
+                ? selectedNativeLibPath.substring(selectedNativeLibPath.lastIndexOf('/') + 1)
+                : selectedNativeLibPath;
+        openAddCustomHookDialogPrefilled(leaf, offText, hexText);
+    }
+
+    private void openAddCustomHookDialog() {
+        String leaf = (selectedNativeLibPath != null && selectedNativeLibPath.contains("/"))
+                ? selectedNativeLibPath.substring(selectedNativeLibPath.lastIndexOf('/') + 1)
+                : "libgame.so";
+        openAddCustomHookDialogPrefilled(leaf, "", "1F 20 03 D5");
+    }
+
+    private void openAddCustomHookDialogPrefilled(String defLib, String defOff, String defHex) {
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 20, 48, 8);
+
+        EditText etName = new EditText(requireContext());
+        etName.setHint("Hook Name (e.g. Unlimited Nitro / Free Upgrade)");
+        etName.setSingleLine(true);
+
+        EditText etPkg = new EditText(requireContext());
+        etPkg.setHint("Package Name (or * for ALL games)");
+        String curPkg = SharedApkState.getCurrentPackageName();
+        etPkg.setText(curPkg != null && !curPkg.isEmpty() ? curPkg : "*");
+        etPkg.setSingleLine(true);
+
+        EditText etLib = new EditText(requireContext());
+        etLib.setHint("Library (e.g. libgame.so or libil2cpp.so)");
+        etLib.setText(defLib);
+        etLib.setSingleLine(true);
+
+        EditText etOff = new EditText(requireContext());
+        etOff.setHint("Hex Offset (0x4D1A84) OR Symbol Name");
+        etOff.setText(defOff);
+        etOff.setSingleLine(true);
+
+        EditText etHex = new EditText(requireContext());
+        etHex.setHint("ARM64 Hex (e.g. 1F 20 03 D5 = NOP, C0 03 5F D6 = RET)");
+        etHex.setText(defHex);
+        etHex.setSingleLine(true);
+
+        box.addView(etName);
+        box.addView(etPkg);
+        box.addView(etLib);
+        box.addView(etOff);
+        box.addView(etHex);
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Save Permanent Custom ARM64 Hook")
+                .setView(box)
+                .setPositiveButton("Save Hook", (d, w) -> {
+                    String name = etName.getText().toString().trim();
+                    if (name.isEmpty()) name = "Custom Hook";
+                    String pkg = etPkg.getText().toString().trim();
+                    String lib = etLib.getText().toString().trim();
+                    String off = etOff.getText().toString().trim();
+                    String hex = etHex.getText().toString().trim();
+                    if (off.isEmpty() || ElfArm64Patcher.parseHexBytes(hex) == null) {
+                        Toast.makeText(getContext(), "Valid Offset/Symbol aur ARM64 Hex bytes zaroori hain", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    CustomHookStore.SavedCustomHook h = new CustomHookStore.SavedCustomHook(
+                            "cust_" + System.currentTimeMillis(), name, pkg, lib, off, hex, true);
+                    CustomHookStore.addOrUpdateHook(requireContext(), h);
+                    appendConsole("[CustomHook] Saved permanently: " + h.displayLine());
+                    Toast.makeText(getContext(), "Custom Hook Saved!", Toast.LENGTH_SHORT).show();
+                    lastAutoNativeReport = null;
+                    if (SharedApkState.getCurrentApkFile() != null) {
+                        runUniversalAutoNativeDiscovery(false);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openCustomHookManagerDialog() {
+        List<CustomHookStore.SavedCustomHook> saved = CustomHookStore.loadAll(requireContext());
+        String[] rows = new String[saved.size() + 3];
+        rows[0] = "+ Add New Custom ARM64 Hook";
+        rows[1] = "Export My Hook Pack (.json -> Downloads)";
+        rows[2] = "Import Hook Pack (.json)";
+        for (int i = 0; i < saved.size(); i++) {
+            rows[i + 3] = "Delete -> " + saved.get(i).displayLine();
+        }
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("My Custom Hooks & JSON Packs (" + saved.size() + " saved)")
+                .setItems(rows, (d, which) -> {
+                    if (which == 0) {
+                        openAddCustomHookDialog();
+                    } else if (which == 1) {
+                        exportHookPackToDownloads();
+                    } else if (which == 2) {
+                        hookPackImportPicker.launch(new String[]{"application/json", "text/*", "*/*"});
+                    } else {
+                        CustomHookStore.SavedCustomHook targetHook = saved.get(which - 3);
+                        CustomHookStore.deleteById(requireContext(), targetHook.id);
+                        lastAutoNativeReport = null;
+                        Toast.makeText(getContext(), "Deleted: " + targetHook.name, Toast.LENGTH_SHORT).show();
+                        appendConsole("[CustomHook] Deleted: " + targetHook.name);
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void exportHookPackToDownloads() {
+        executor.execute(() -> {
+            try {
+                String json = CustomHookStore.exportPackJson(requireContext());
+                String saved = FileHelper.saveTextToDownloads(requireContext(), json, "DetorLab_HookPack.json", "HookPacks");
+                runOnUi(() -> {
+                    appendConsole("[HookPack] Exported -> " + saved);
+                    Toast.makeText(getContext(), "Exported: " + saved, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> Toast.makeText(getContext(), "Export error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     @Override

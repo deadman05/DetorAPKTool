@@ -560,6 +560,17 @@
                 </LinearLayout>
 
                 <CheckBox
+                    android:id="@+id/cbAutoNative1Click"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="true"
+                    android:text="Auto-Add Important Native .so &amp; Custom Hooks (Zero Manual Hex)"
+                    android:textColor="@color/accent_emerald"
+                    android:textSize="11sp"
+                    android:buttonTint="@color/accent_emerald" />
+
+                <CheckBox
                     android:id="@+id/cbQuickClone1Click"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -664,6 +675,18 @@
                         app:strokeColor="@color/accent_purple"
                         app:cornerRadius="8dp" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPickAutoNativeHooks1Click"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="6dp"
+                        android:text="Auto / Extra / Custom Native Hooks (Tap To Scan)"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_emerald"
+                        app:strokeColor="@color/accent_emerald"
+                        app:cornerRadius="8dp" />
+
                     <TextView
                         android:id="@+id/tvIl2cppInfo"
                         android:layout_width="match_parent"
@@ -735,6 +758,41 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAutoDiscoverNative"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1.3"
+                            android:text="Auto-Find Hooks (1-Tap)"
+                            android:textSize="11sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_cyan"
+                            app:icon="@drawable/ic_spark"
+                            app:iconSize="15dp"
+                            app:iconTint="@color/bg_primary"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnManageHookPacks"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="0.85"
+                            android:layout_marginStart="8dp"
+                            android:text="My Hooks / Pack"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
                         android:orientation="horizontal">
 
                         <com.google.android.material.button.MaterialButton
@@ -887,6 +945,18 @@
                             app:strokeColor="@color/accent_red"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveCustomHook"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="6dp"
+                        android:text="Save Above Offset/Hex To Permanent Custom Hooks"
+                        android:textSize="10sp"
+                        android:textColor="@color/accent_emerald"
+                        app:strokeColor="@color/accent_emerald"
+                        app:cornerRadius="8dp" />
 
                     <TextView
                         android:id="@+id/tvNativeQueueSummary"
@@ -1383,7 +1453,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v4.2 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
+                android:text="[DetorModder v4.3 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

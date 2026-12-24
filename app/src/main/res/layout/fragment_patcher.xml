@@ -88,7 +88,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Core Ad, Anti-Split &amp; SigKill Engine (v4.2)"
+                android:text="Core Ad, Anti-Split &amp; SigKill Engine (v4.3)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -393,7 +393,7 @@
             android:padding="12dp"
             android:background="@drawable/bg_terminal"
             android:fontFamily="monospace"
-            android:text="[DetorPatcher v4.2 Ultra] Ready. Anti-Split outputs universal single .APK for direct install on any phone."
+            android:text="[DetorPatcher v4.3 Ultra] Ready. Anti-Split outputs universal single .APK for direct install on any phone."
             android:textColor="#A7F3D0"
             android:textSize="11sp"
             android:textIsSelectable="true" />
