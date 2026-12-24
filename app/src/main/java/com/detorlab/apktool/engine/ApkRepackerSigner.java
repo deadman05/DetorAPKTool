@@ -349,17 +349,24 @@ public class ApkRepackerSigner {
                     }
                 }
 
-                // 5. Inject customized SigKill PMS Hook DEX
-                if (sigKillManifestHooked && origSigBase64 != null) {
+                // 5. Inject customized SigKill PMS Hook & One-Shot IAP Runtime DEX
+                boolean needsOneShotRuntime = options.hasOneShotMods();
+                if ((sigKillManifestHooked && origSigBase64 != null) || needsOneShotRuntime) {
                     int nextDex = highestDexIndex + 1;
                     String hookDexName = (nextDex <= 1) ? "classes.dex" : ("classes" + nextDex + ".dex");
                     File hookDexFile = new File(workDir, hookDexName);
                     SigKillInjector.buildCustomizedHookDex(
-                            context, targetPkgName, origSigBase64, origAppClass, options.customToastMsg, hookDexFile);
+                            context,
+                            targetPkgName,
+                            (sigKillManifestHooked && origSigBase64 != null) ? origSigBase64 : "",
+                            sigKillManifestHooked ? origAppClass : null,
+                            options.customToastMsg,
+                            hookDexFile);
                     writeAlignedFileEntry(zos, cos, hookDexName, hookDexFile, false, 0);
                     writtenEntries.add(hookDexName);
                     hookDexFile.delete();
-                    log.onLog("[SigKill] Injected PMS Signature Killer hook as " + hookDexName);
+                    log.onLog("[Runtime] Injected SigKill + One-Shot IAP DEX as " + hookDexName
+                            + (needsOneShotRuntime ? " (One-Shot Anti-Popup Active)" : ""));
                 }
             }
 

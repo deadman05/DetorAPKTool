@@ -1,6 +1,7 @@
 package com.detorlab.sigkill;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -14,12 +15,17 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.HashSet;
 
 public final class SigKillHook {
 
     private static volatile boolean sStaticHooked = false;
     private static volatile boolean sToastShown = false;
     private static volatile Object sProxyPm = null;
+    private static volatile Context sAppContext = null;
+
+    private static final String ONESHOT_PREFS = "detor_oneshot_grants_v1";
+    private static final HashSet<String> sGrantedKeys = new HashSet<String>();
 
     private SigKillHook() {}
 
@@ -60,6 +66,10 @@ public final class SigKillHook {
     }
 
     public static void install(Context context, String targetPkg, String origSigBase64) {
+        if (context != null) {
+            Context appCtx = context.getApplicationContext();
+            sAppContext = (appCtx != null) ? appCtx : context;
+        }
         installStatic(targetPkg, origSigBase64);
         if (context == null || sProxyPm == null) return;
         try {
@@ -72,6 +82,61 @@ public final class SigKillHook {
                 }
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static Context resolveAppContext() {
+        Context ctx = sAppContext;
+        if (ctx != null) return ctx;
+        try {
+            Class<?> atCls = Class.forName("android.app.ActivityThread");
+            Method curApp = atCls.getDeclaredMethod("currentApplication");
+            curApp.setAccessible(true);
+            Object app = curApp.invoke(null);
+            if (app instanceof Context) {
+                sAppContext = (Context) app;
+                return sAppContext;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /**
+     * One-Shot IAP Grant gate:
+     * Returns true ONLY on the very first call for a given method key (persisted in SharedPreferences
+     * + fast in-memory HashSet), preventing infinite "Purchase Complete" popup loops!
+     */
+    private static synchronized boolean claimOnce(String key) {
+        String k = (key == null || key.isEmpty()) ? "default" : key;
+        if (sGrantedKeys.contains(k)) return false;
+        try {
+            Context ctx = resolveAppContext();
+            if (ctx != null) {
+                SharedPreferences sp = ctx.getSharedPreferences(ONESHOT_PREFS, Context.MODE_PRIVATE);
+                if (sp.getBoolean(k, false)) {
+                    sGrantedKeys.add(k);
+                    return false;
+                }
+                sp.edit().putBoolean(k, true).apply();
+            }
+        } catch (Throwable ignored) {}
+        sGrantedKeys.add(k);
+        return true;
+    }
+
+    public static int grantOnceInt(String key, int value) {
+        return claimOnce(key) ? value : 0;
+    }
+
+    public static long grantOnceLong(String key, long value) {
+        return claimOnce(key) ? value : 0L;
+    }
+
+    public static float grantOnceFloat(String key, float value) {
+        return claimOnce(key) ? value : 0.0f;
+    }
+
+    public static double grantOnceDouble(String key, double value) {
+        return claimOnce(key) ? value : 0.0d;
     }
 
     public static void showOptionalToast(final Context context, final String message) {

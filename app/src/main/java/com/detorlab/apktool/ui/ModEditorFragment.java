@@ -427,6 +427,12 @@ public class ModEditorFragment extends Fragment {
                 c.selected = modAmmoFuel;
             }
         }
+        // Safe One-Shot IAP currency getters (e.g. getIAPCoins / getIAPGems) grant ONCE -> ZERO popup loop!
+        for (SmartModScanner.ModCandidate ic : res.iapCandidates) {
+            if (SmartModScanner.CAT_IAP_ONESHOT.equals(ic.category)) {
+                ic.selected = modCoins;
+            }
+        }
     }
 
     private void updateTargetLabels() {
@@ -486,7 +492,7 @@ public class ModEditorFragment extends Fragment {
         }
         tvPurchaseShieldBadge.setText("Purchase Loop Filter: " + res.billingTrapsBlocked + " traps auto-blocked (" + res.iapCandidates.size() + " inspectable)");
         if (btnSelectIapHooksDialog != null) {
-            btnSelectIapHooksDialog.setText("Pick Filtered IAP / Coin Hooks (" + iapSelected + "/" + res.iapCandidates.size() + ")");
+            btnSelectIapHooksDialog.setText("One-Shot IAP / Coin Hooks (" + iapSelected + "/" + res.iapCandidates.size() + ")");
         }
         tvDetectedMethodsHeader.setText("Manual Hooks: " + selectedCount + "/" + res.dexCandidates.size() + " selected");
         tvDetectedMethodsPreview.setText("Found -> God:" + godCount + " | Coins:" + coinCount
@@ -594,7 +600,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v4.3 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v4.3.2 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -1175,7 +1181,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[Unified v4.3] Building Universal APK -> Native:" + nativePatchQueue.size()
+        tvModConsole.setText("[Unified v4.3.2] Building Universal APK -> Native:" + nativePatchQueue.size()
                 + " | Assets:" + customAssetQueue.size()
                 + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
@@ -1298,12 +1304,17 @@ public class ModEditorFragment extends Fragment {
         }
         List<HookPickerDialog.HookItem> items = new ArrayList<>();
         for (SmartModScanner.ModCandidate c : lastModScan.iapCandidates) {
-            items.add(new HookPickerDialog.HookItem("IAP", c.category, c.shortLabel, c.modAction, c.selected, c));
+            boolean isOneShot = DexAdPatcher.MOD_ONESHOT_CURRENCY.equals(c.modAction);
+            String tag = isOneShot ? "1-SHOT" : "IAP";
+            String detail = isOneShot
+                    ? "Grants once & stops (No Popup Loop)"
+                    : c.modAction;
+            items.add(new HookPickerDialog.HookItem(tag, c.category, c.shortLabel, detail, c.selected, c));
         }
         HookPickerDialog.show(
                 requireContext(),
-                "Filtered IAP / Coin Hooks",
-                "Pick 1-2 carefully to avoid popup loops",
+                "One-Shot IAP & Coin Hooks",
+                "1-SHOT hooks grant coins/gems ONCE — zero popup loop!",
                 items,
                 "Clear IAP",
                 (dlg, all, refresh) -> {
@@ -1454,7 +1465,7 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         progressModScan.setVisibility(View.VISIBLE);
-        appendConsole("[AutoNative v4.3] Auto-discovering Important, Extra & Custom ARM64 hooks...");
+        appendConsole("[AutoNative v4.3.2] Auto-discovering Important, Extra & Custom ARM64 hooks...");
         executor.execute(() -> {
             try {
                 if (lastNativeScan == null || !target.equals(lastAutoNativeFile)) {

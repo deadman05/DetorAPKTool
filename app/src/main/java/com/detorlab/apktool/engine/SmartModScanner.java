@@ -45,6 +45,7 @@ public class SmartModScanner {
     public static final String CAT_COINS = "COINS";
     public static final String CAT_FREE_SHOP = "FREE_SHOP";
     public static final String CAT_PRO = "PRO";
+    public static final String CAT_IAP_ONESHOT = "IAP_ONESHOT";
 
     public static class ModCandidate {
         public final String methodKey;
@@ -87,9 +88,12 @@ public class SmartModScanner {
 
     private static final String[] SKIP_CLASS_PREFIXES = {
         "Landroidx/", "Landroid/", "Lkotlin/", "Lkotlinx/", "Ljava/", "Ljavax/",
-        "Lcom/google/", "Lcom/facebook/", "Lcom/applovin/", "Lcom/unity3d/",
+        "Lcom/google/", "Lcom/android/billingclient/", "Lcom/android/vending/",
+        "Lgatewayprotocol/", "Lcom/facebook/", "Lcom/applovin/", "Lcom/unity3d/",
         "Lcom/ironsource/", "Lcom/bytedance/", "Lcom/mbridge/", "Lcom/vungle/",
         "Lcom/inmobi/", "Lcom/chartboost/", "Lsg/bigo/", "Lcom/fyber/", "Lio/bidmachine/",
+        "Lcom/amazon/", "Lcom/huawei/", "Lcom/appsflyer/", "Lcom/adjust/",
+        "Lcom/onesignal/", "Lcom/singular/", "Lcom/braze/", "Lio/sentry/",
         "Lokhttp3/", "Lokio/", "Lretrofit2/", "Lcom/squareup/", "Lcom/bumptech/",
         "Lorg/apache/", "Lorg/json/", "Lcom/detorlab/sigkill/"
     };
@@ -457,23 +461,47 @@ public class SmartModScanner {
         result.iapCandidates.add(c);
     }
 
+    private static final String[] IAP_JUNK_CLASS_HINTS = {
+        "outerclass", "staticdeviceinfo", "nativeconfiguration", "transactionevent",
+        "productdetails", "skudetails", "purchasehistory", "pricingphase",
+        "installmentplan", "onetimepurchase", "protobuf", "billingclient"
+    };
+
+    private static final String[] IAP_JUNK_METHOD_HINTS = {
+        "micros", "billingcycle", "packagescount", "datacount", "buildproduct",
+        "stillgoingon", "promotionproduction", "maximumquantity", "remainingquantity",
+        "paymentscount", "discountamount", "price", "cost", "hashcode", "serializedsize"
+    };
+
     private static void collectBillingCandidate(ClassDef cls, String shortCls, Method m, ScanResult result) {
         String mName = m.getName();
         if ("<init>".equals(mName) || "<clinit>".equals(mName)) return;
+        String clsL = shortCls.toLowerCase(Locale.US);
+        if (containsAny(clsL, IAP_JUNK_CLASS_HINTS)) return;
+
         String ml = mName.toLowerCase(Locale.US);
+        if (containsAny(ml, IAP_JUNK_METHOD_HINTS)) return;
+
         String ret = m.getReturnType();
         int params = m.getParameterTypes().size();
 
-        if (params == 0 && ("I".equals(ret) || "J".equals(ret) || "F".equals(ret) || "D".equals(ret))
-                && (containsAny(ml, CURRENCY_WORDS) || ml.contains("amount") || ml.contains("balance") || ml.contains("quantity") || ml.contains("count"))) {
-            addIapCandidate(result, new ModCandidate(
-                    DexAdPatcher.buildMethodKey(m),
-                    "[IAP-COINS] " + shortCls + "." + mName + "():" + ret,
-                    DexAdPatcher.MOD_MAX_CURRENCY, null, CAT_COINS, false));
+        if (params == 0 && ("I".equals(ret) || "J".equals(ret) || "F".equals(ret) || "D".equals(ret))) {
+            if (containsAny(ml, CURRENCY_WORDS)) {
+                // Clean game IAP currency bridge (e.g. getIAPCoins / getIAPGems) -> SAFE ONE-SHOT GRANT!
+                addIapCandidate(result, new ModCandidate(
+                        DexAdPatcher.buildMethodKey(m),
+                        "[1-SHOT] " + shortCls + "." + mName + "():" + ret,
+                        DexAdPatcher.MOD_ONESHOT_CURRENCY, null, CAT_IAP_ONESHOT, false));
+            } else if (ml.contains("amount") || ml.contains("balance")) {
+                addIapCandidate(result, new ModCandidate(
+                        DexAdPatcher.buildMethodKey(m),
+                        "[1-SHOT] " + shortCls + "." + mName + "():" + ret,
+                        DexAdPatcher.MOD_ONESHOT_CURRENCY, null, CAT_COINS, false));
+            }
         } else if ("Z".equals(ret) && params <= 1
-                && (ml.contains("purchas") || ml.contains("owned") || ml.contains("unlock")
+                && (ml.contains("owned") || ml.contains("unlock")
                 || ml.contains("pro") || ml.contains("vip") || ml.contains("adfree")
-                || ml.contains("noads") || ml.contains("premium") || ml.contains("paid") || ml.contains("valid") || ml.contains("bought"))) {
+                || ml.contains("noads") || ml.contains("premium") || ml.contains("paid") || ml.contains("bought"))) {
             addIapCandidate(result, new ModCandidate(
                     DexAdPatcher.buildMethodKey(m),
                     "[IAP-TRUE] " + shortCls + "." + mName + "() -> true",

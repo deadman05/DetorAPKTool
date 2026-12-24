@@ -1,16 +1,14 @@
-# Detor APK Tool v4.3 Ultra
+# Detor APK Tool v4.3.2 Ultra
 
-All-in-One Android **Universal Auto-Native ARM64 Hook Engine**, 1-Click Modder, Custom Hook Pack Manager (`.json`), In-App ARM64 XREF Scanner & Disassembler, Android 13-17 Side-by-Side Cloner, Asset JSON/Sprite Editor, Anti-Split Merger, SigKill & Pairip-Proof AdShield.
+All-in-One Android **One-Shot IAP Grant Engine**, Universal Auto-Native ARM64 Hook Engine, Dark Card Hook Picker UI, Custom JSON Hook Packs, In-App ARM64 XREF Scanner & Disassembler, Android 13-17 Side-by-Side Cloner, Asset JSON/Sprite Editor, Anti-Split Merger, SigKill & Pairip-Proof AdShield.
 
 Built by **@iTsDetor** | **@DetorLab**
 
-## What's New in v4.3 Ultra
-- **Universal Auto-Native Hook Discovery Engine (`NativeAutoHookEngine` — Zero Manual Hex Typing):**
-  - Automatically scans `lib/arm64-v8a/*.so` across ANY game/app using 4 layers:
-    1. **Exported ELF64 Symbol Auto-Classifier** (Ad-Free, VIP/Pro, Coins/Gems, No-Death, Drain/Damage, Max Stats).
-    2. **Universal Stripped-C++ ARM64 String-XREF & Branch Auto-Analyzer** (dynamically locates `not enough`, `driver down`, `out of fuel`, `head_hit` checks and auto-encodes exact 4-byte `B <target>` / `NOP` patches!).
-    3. **Byte-Verified Built-In Profiles** (checks original ARM64 opcode bytes before enabling — auto-loads verified Unlimited Fuel, Immortal Driver, and Free Gems Bypass for Hill Climb Racing without risking mismatched builds).
-    4. **Persistent Custom Hook Store (`CustomHookStore`)** — save your own per-package or universal (`*`) hooks permanently!
-- **Categorized `[AUTO]` / `[EXTRA]` / `[CUSTOM]` Multi-Select Picker:**
-  - 1-Click Build auto-injects all Important + Custom Native hooks automatically when enabled.
-  - Tap **Native / Extra / Custom Hooks** (or **Auto-Find Hooks (1-Tap)**) anytime to tick/untick extra hooks, add your own custom hooks, or **Import / Export shareable `.json` Hook Packs** for `@DetorLab`!
+## What's New in v4.3.2 Ultra
+- **One-Shot IAP Grant (`MOD_ONESHOT_CURRENCY` — Zero Popup Loops!):**
+  - Clean game IAP currency bridges (like `MainActivity.getIAPCoins()` and `MainActivity.getIAPGems()`) now call `SigKillHook.grantOnceInt/Long/Float/Double(...)`.
+  - Grants the configured amount (`9,999,999`) **once** on first launch and persists the claim in `SharedPreferences` + fast in-memory cache so every subsequent poll returns `0` — completely eliminating repeated "Purchase Complete" popup loops!
+- **Smart Billing SDK Noise Filter:**
+  - Automatically strips `com.android.billingclient`, `gatewayprotocol`, `ProductDetails`, `SkuDetails`, `StaticDeviceInfo`, and analytics junk from the IAP picker so only real game currency hooks appear.
+- **1-Click Unlimited Coins + Auto-Native Synergy:**
+  - Toggling **Unlimited Coins** auto-selects safe `[1-SHOT]` IAP hooks alongside Auto-Native `.so` hooks (Fuel, Immortal Driver, Free Gems Bypass) in a single build!

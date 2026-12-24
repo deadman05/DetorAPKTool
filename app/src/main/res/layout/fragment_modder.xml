@@ -669,7 +669,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="36dp"
                         android:layout_marginTop="6dp"
-                        android:text="Pick Filtered IAP / Coin Hooks (0)"
+                        android:text="One-Shot IAP / Coin Hooks (0)"
                         android:textSize="11sp"
                         android:textColor="@color/accent_purple"
                         app:strokeColor="@color/accent_purple"
@@ -1453,7 +1453,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v4.3 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
+                android:text="[DetorModder v4.3.2 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

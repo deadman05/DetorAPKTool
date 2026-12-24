@@ -41,6 +41,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31c;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31i;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction3rc;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction51l;
 import org.jf.dexlib2.immutable.reference.ImmutableFieldReference;
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
@@ -74,6 +75,7 @@ import java.util.regex.Pattern;
 public class DexAdPatcher {
 
     public static final String MOD_MAX_CURRENCY = "MAX_CURRENCY";
+    public static final String MOD_ONESHOT_CURRENCY = "ONESHOT_CURRENCY";
     public static final String MOD_MAX_HEALTH = "MAX_HEALTH";
     public static final String MOD_RETURN_TRUE = "RETURN_TRUE";
     public static final String MOD_RETURN_FALSE = "RETURN_FALSE";
@@ -118,6 +120,13 @@ public class DexAdPatcher {
 
         // Internal
         public String unfinalClassDescriptor = null;
+
+        public boolean hasOneShotMods() {
+            for (String act : customMethodMods.values()) {
+                if (MOD_ONESHOT_CURRENCY.equals(act)) return true;
+            }
+            return false;
+        }
 
         public boolean anyDexPatchEnabled() {
             return stubAdSdks || neutralizeAdUrls || removeTelegramPopups
@@ -579,7 +588,7 @@ public class DexAdPatcher {
             char c = p.charAt(0);
             paramRegs += (c == 'J' || c == 'D') ? 2 : 1;
         }
-        int regCount = paramRegs + 2;
+        int regCount = paramRegs + 3;
         String ret = method.getReturnType();
         List<Instruction> insns = new ArrayList<>();
 
@@ -591,6 +600,45 @@ public class DexAdPatcher {
         } else if (MOD_RETURN_FALSE.equals(action) && "Z".equals(ret)) {
             insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
             insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+        } else if (MOD_ONESHOT_CURRENCY.equals(action)) {
+            int val = Math.max(1000, options.customCoinValue);
+            String grantKey = buildMethodKey(method);
+            insns.add(new ImmutableInstruction31c(Opcode.CONST_STRING_JUMBO, 0, new ImmutableStringReference(grantKey)));
+            if ("I".equals(ret)) {
+                insns.add(new ImmutableInstruction31i(Opcode.CONST, 1, val));
+                insns.add(new ImmutableInstruction3rc(
+                        Opcode.INVOKE_STATIC_RANGE, 0, 2,
+                        new ImmutableMethodReference("Lcom/detorlab/sigkill/SigKillHook;", "grantOnceInt",
+                                Arrays.asList("Ljava/lang/String;", "I"), "I")));
+                insns.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0));
+                insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+            } else if ("J".equals(ret)) {
+                insns.add(new ImmutableInstruction31i(Opcode.CONST_WIDE_32, 1, val));
+                insns.add(new ImmutableInstruction3rc(
+                        Opcode.INVOKE_STATIC_RANGE, 0, 3,
+                        new ImmutableMethodReference("Lcom/detorlab/sigkill/SigKillHook;", "grantOnceLong",
+                                Arrays.asList("Ljava/lang/String;", "J"), "J")));
+                insns.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT_WIDE, 0));
+                insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
+            } else if ("F".equals(ret)) {
+                insns.add(new ImmutableInstruction31i(Opcode.CONST, 1, Float.floatToIntBits((float) val)));
+                insns.add(new ImmutableInstruction3rc(
+                        Opcode.INVOKE_STATIC_RANGE, 0, 2,
+                        new ImmutableMethodReference("Lcom/detorlab/sigkill/SigKillHook;", "grantOnceFloat",
+                                Arrays.asList("Ljava/lang/String;", "F"), "F")));
+                insns.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0));
+                insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+            } else if ("D".equals(ret)) {
+                insns.add(new ImmutableInstruction51l(Opcode.CONST_WIDE, 1, Double.doubleToLongBits((double) val)));
+                insns.add(new ImmutableInstruction3rc(
+                        Opcode.INVOKE_STATIC_RANGE, 0, 3,
+                        new ImmutableMethodReference("Lcom/detorlab/sigkill/SigKillHook;", "grantOnceDouble",
+                                Arrays.asList("Ljava/lang/String;", "D"), "D")));
+                insns.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT_WIDE, 0));
+                insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
+            } else {
+                return null;
+            }
         } else if (MOD_MAX_CURRENCY.equals(action) || MOD_MAX_HEALTH.equals(action)) {
             int val = MOD_MAX_HEALTH.equals(action)
                     ? Math.max(1000, options.customHealthValue)
