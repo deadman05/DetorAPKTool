@@ -31,7 +31,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Detor APK Tool v4.1"
+                android:text="Detor APK Tool v4.2"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -39,7 +39,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Native ARM64 • 1-Click Modder • AdShield"
+                android:text="ARM64 XREF • Unified Modder • Cloner"
                 android:textColor="@color/text_muted"
                 android:textSize="10sp" />
         </LinearLayout>

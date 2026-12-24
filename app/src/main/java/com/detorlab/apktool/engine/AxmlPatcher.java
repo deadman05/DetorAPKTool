@@ -213,6 +213,15 @@ public class AxmlPatcher {
                             allocExtraString(origStrings.size(), extraStrings, extraStringMap, newAuth);
                         }
                     }
+                    if ("permission".equals(tag) || "uses-permission".equals(tag) || "uses-permission-sdk-23".equals(tag)) {
+                        String permName = findAttrByResIdOrName(raw, buf, origStrings, resMap, attrBase, attrCount, step, ATTR_NAME, "name");
+                        if (permName != null && res.packageName != null && !res.packageName.isEmpty()
+                                && permName.contains(res.packageName)) {
+                            String newPerm = permName.replace(res.packageName, targetClonePkg);
+                            cloneRewriteValues.put("PERM:" + permName, newPerm);
+                            allocExtraString(origStrings.size(), extraStrings, extraStringMap, newPerm);
+                        }
+                    }
                 }
                 pOff += cSize;
             }
@@ -475,9 +484,11 @@ public class AxmlPatcher {
             } else if (isCloning) {
                 if (resId == ATTR_NAME || "name".equals(attrName)) {
                     String origVal = AxmlParser.decodeAttrValue(origStrings, rawValIdx, valueType, valueData);
-                    String expanded = cloneRewrites.get("NAME:" + origVal);
-                    if (expanded != null && extraStringMap.containsKey(expanded)) {
-                        setStringAttr(ab, extraStringMap.get(expanded));
+                    String replacement = ("permission".equals(tagName) || "uses-permission".equals(tagName) || "uses-permission-sdk-23".equals(tagName))
+                            ? cloneRewrites.get("PERM:" + origVal)
+                            : cloneRewrites.get("NAME:" + origVal);
+                    if (replacement != null && extraStringMap.containsKey(replacement)) {
+                        setStringAttr(ab, extraStringMap.get(replacement));
                         res.modified = true;
                     }
                 } else if ("provider".equals(tagName) && (resId == ATTR_AUTHORITIES || "authorities".equals(attrName))) {

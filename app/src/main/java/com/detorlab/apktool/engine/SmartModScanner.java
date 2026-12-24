@@ -66,6 +66,7 @@ public class SmartModScanner {
 
     public static class ScanResult {
         public final List<ModCandidate> dexCandidates = new ArrayList<>();
+        public final List<ModCandidate> iapCandidates = new ArrayList<>();
         public final List<String> assetConfigFiles = new ArrayList<>();
         public boolean isUnityIl2cpp = false;
         public final Set<String> il2cppSymbols = new LinkedHashSet<>();
@@ -280,6 +281,9 @@ public class SmartModScanner {
 
                 if (containsAny(fullClsLower, BILLING_CLASS_KEYWORDS)) {
                     result.billingTrapsBlocked++;
+                    for (Method bm : cls.getMethods()) {
+                        if (bm.getImplementation() != null) collectBillingCandidate(cls, shortCls, bm, result);
+                    }
                     continue;
                 }
 
@@ -300,6 +304,7 @@ public class SmartModScanner {
                     String mLower = mName.toLowerCase(Locale.US);
                     if (containsAny(mLower, BILLING_METHOD_KEYWORDS)) {
                         result.billingTrapsBlocked++;
+                        collectBillingCandidate(cls, shortCls, m, result);
                         continue;
                     }
 
@@ -442,6 +447,38 @@ public class SmartModScanner {
 
     private static void addCandidate(ScanResult result, ModCandidate c) {
         if (result.dexCandidates.size() < 200) result.dexCandidates.add(c);
+    }
+
+    private static void addIapCandidate(ScanResult result, ModCandidate c) {
+        if (result.iapCandidates.size() >= 150) return;
+        for (ModCandidate existing : result.iapCandidates) {
+            if (existing.methodKey.equals(c.methodKey)) return;
+        }
+        result.iapCandidates.add(c);
+    }
+
+    private static void collectBillingCandidate(ClassDef cls, String shortCls, Method m, ScanResult result) {
+        String mName = m.getName();
+        if ("<init>".equals(mName) || "<clinit>".equals(mName)) return;
+        String ml = mName.toLowerCase(Locale.US);
+        String ret = m.getReturnType();
+        int params = m.getParameterTypes().size();
+
+        if (params == 0 && ("I".equals(ret) || "J".equals(ret) || "F".equals(ret) || "D".equals(ret))
+                && (containsAny(ml, CURRENCY_WORDS) || ml.contains("amount") || ml.contains("balance") || ml.contains("quantity") || ml.contains("count"))) {
+            addIapCandidate(result, new ModCandidate(
+                    DexAdPatcher.buildMethodKey(m),
+                    "[IAP-COINS] " + shortCls + "." + mName + "():" + ret,
+                    DexAdPatcher.MOD_MAX_CURRENCY, null, CAT_COINS, false));
+        } else if ("Z".equals(ret) && params <= 1
+                && (ml.contains("purchas") || ml.contains("owned") || ml.contains("unlock")
+                || ml.contains("pro") || ml.contains("vip") || ml.contains("adfree")
+                || ml.contains("noads") || ml.contains("premium") || ml.contains("paid") || ml.contains("valid") || ml.contains("bought"))) {
+            addIapCandidate(result, new ModCandidate(
+                    DexAdPatcher.buildMethodKey(m),
+                    "[IAP-TRUE] " + shortCls + "." + mName + "() -> true",
+                    DexAdPatcher.MOD_RETURN_TRUE, null, CAT_PRO, false));
+        }
     }
 
     private static void scanIl2cppMetadata(InputStream is, ScanResult result) {

@@ -559,6 +559,16 @@
                         android:singleLine="true" />
                 </LinearLayout>
 
+                <CheckBox
+                    android:id="@+id/cbQuickClone1Click"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Side-by-Side Clone (.detormod — No Original Uninstall)"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="11sp"
+                    android:buttonTint="@color/accent_cyan" />
+
                 <!-- Primary 1-Click Build Button -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBuildModdedApk"
@@ -641,6 +651,18 @@
                             app:strokeColor="@color/accent_amber"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSelectIapHooksDialog"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="6dp"
+                        android:text="Pick Filtered IAP / Coin Hooks (0)"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_purple"
+                        app:strokeColor="@color/accent_purple"
+                        app:cornerRadius="8dp" />
 
                     <TextView
                         android:id="@+id/tvIl2cppInfo"
@@ -738,6 +760,38 @@
                             android:textSize="11sp"
                             android:textColor="@color/accent_amber"
                             app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnXrefScanNative"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.2"
+                            android:text="ARM64 String XREF"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDisasmOffset"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="0.8"
+                            android:layout_marginStart="8dp"
+                            android:text="Disasm"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
 
@@ -905,6 +959,26 @@
                             app:cornerRadius="8dp" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <CheckBox
+                    android:id="@+id/cbNativeInclude1Click"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="true"
+                    android:text="Include Active 1-Click Mods (NoAds / Coins / Hooks)"
+                    android:textColor="@color/accent_emerald"
+                    android:textSize="11sp"
+                    android:buttonTint="@color/accent_emerald" />
+
+                <CheckBox
+                    android:id="@+id/cbNativeQuickClone"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Side-by-Side Clone (.detormod — No Original Uninstall)"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="11sp"
+                    android:buttonTint="@color/accent_cyan" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBuildNativeApk"
@@ -1309,7 +1383,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v4.1 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
+                android:text="[DetorModder v4.2 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

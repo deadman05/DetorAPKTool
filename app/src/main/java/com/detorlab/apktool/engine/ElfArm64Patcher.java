@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -23,11 +24,12 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Pure-Java ELF64 ARM64 (.so) Symbol Scanner & Binary Hex Patcher:
- *  - Parses ELF64 Program Headers (PT_LOAD) to map Virtual Addresses -> exact File Offsets
+ * Pure-Java ELF64 ARM64 (.so) Symbol Scanner, String XREF Finder, Disassembler & Binary Patcher:
+ *  - Parses ELF64 Program Headers (PT_LOAD) to map Virtual Addresses <-> File Offsets
  *  - Parses .dynsym/.dynstr and .symtab/.strtab for exported Java_* JNI & C++ symbols
- *  - Provides verified ARM64 machine-code presets (RET, NOP, Return True/False/999999/Float)
- *  - Applies surgical byte patches cleanly while preserving 4096-byte page alignment
+ *  - Scans ARM64 ADRP + ADD instruction pairs referencing matching ASCII strings (works on stripped C++ .so!)
+ *  - Decodes ARM64 instructions (FSUB, FADD, FCMP, LDR/STR, B/BL/B.cond, CBZ/CBNZ, TBZ/TBNZ, RET, NOP)
+ *  - Applies surgical byte patches cleanly with Old->New verification logs & 4096-byte page alignment
  */
 public class ElfArm64Patcher {
 
@@ -79,6 +81,39 @@ public class ElfArm64Patcher {
         }
     }
 
+    public static class StringXrefHit {
+        public final String libPath;
+        public final long codeFileOffset;
+        public final String matchedString;
+
+        public StringXrefHit(String libPath, long codeFileOffset, String matchedString) {
+            this.libPath = libPath;
+            this.codeFileOffset = codeFileOffset;
+            this.matchedString = matchedString;
+        }
+
+        public String displayLine() {
+            return String.format(Locale.US, "[0x%X] -> "%s"", codeFileOffset, matchedString);
+        }
+    }
+
+    public static class DisasmLine {
+        public final long fileOffset;
+        public final int rawInsn;
+        public final String text;
+
+        public DisasmLine(long fileOffset, int rawInsn, String text) {
+            this.fileOffset = fileOffset;
+            this.rawInsn = rawInsn;
+            this.text = text;
+        }
+
+        public String displayLine(long highlightOffset) {
+            String mark = (fileOffset == highlightOffset) ? "  <<<" : "";
+            return String.format(Locale.US, "0x%06X: %s%s", fileOffset, text, mark);
+        }
+    }
+
     public static class NativePatchRule {
         public final String libPath;
         public final long fileOffset;
@@ -109,11 +144,13 @@ public class ElfArm64Patcher {
         final long pOffset;
         final long pVaddr;
         final long pFilesz;
+        final int pFlags;
 
-        LoadSegment(long pOffset, long pVaddr, long pFilesz) {
+        LoadSegment(long pOffset, long pVaddr, long pFilesz, int pFlags) {
             this.pOffset = pOffset;
             this.pVaddr = pVaddr;
             this.pFilesz = pFilesz;
+            this.pFlags = pFlags;
         }
     }
 
@@ -209,7 +246,6 @@ public class ElfArm64Patcher {
 
                         if (name.startsWith("lib/arm64-v8a/") && name.endsWith(".so")) {
                             if (!result.arm64Libs.contains(name)) result.arm64Libs.add(name);
-                            // Parse ELF64 symbols up to 48 MB so we stay OOM-safe
                             if (entry.getSize() > 64 && entry.getSize() <= 48 * 1024 * 1024) {
                                 byte[] soBytes = readAll(zf.getInputStream(entry));
                                 parseElf64Symbols(name, soBytes, result.symbols);
@@ -241,6 +277,170 @@ public class ElfArm64Patcher {
             return a.name.compareToIgnoreCase(b.name);
         });
         return result;
+    }
+
+    public static List<StringXrefHit> scanStringXrefs(String libPath, byte[] data, String keywordCsv) {
+        List<StringXrefHit> hits = new ArrayList<>();
+        if (data == null || data.length < 64 || keywordCsv == null || keywordCsv.trim().isEmpty()) return hits;
+        if (!isValidArm64Elf(data)) return hits;
+
+        String[] rawKeys = keywordCsv.toLowerCase(Locale.US).split(",");
+        List<String> keys = new ArrayList<>();
+        for (String k : rawKeys) {
+            String t = k.trim();
+            if (t.length() >= 2) keys.add(t);
+        }
+        if (keys.isEmpty()) return hits;
+
+        List<LoadSegment> loads = parseLoadSegments(data);
+        if (loads.isEmpty()) return hits;
+
+        Map<Long, String> targetStrings = new HashMap<>();
+        int start = -1;
+        for (int i = 0; i < data.length; i++) {
+            int b = data[i] & 0xFF;
+            if (b >= 0x20 && b <= 0x7E) {
+                if (start < 0) start = i;
+            } else {
+                if (b == 0 && start >= 0) {
+                    int len = i - start;
+                    if (len >= 3 && len <= 72) {
+                        String s = new String(data, start, len, StandardCharsets.US_ASCII);
+                        String sl = s.toLowerCase(Locale.US);
+                        for (String k : keys) {
+                            if (sl.contains(k)) {
+                                long va = fileOffsetToVaddr(start, loads);
+                                if (va >= 0 && targetStrings.size() < 400) {
+                                    targetStrings.put(va, s);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                start = -1;
+            }
+        }
+        if (targetStrings.isEmpty()) return hits;
+
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        for (LoadSegment seg : loads) {
+            if ((seg.pFlags & 1) == 0) continue;
+            long segEnd = Math.min(data.length, seg.pOffset + seg.pFilesz);
+            int count = (int) ((segEnd - seg.pOffset) / 4);
+            for (int idx = 0; idx < count; idx++) {
+                int pos = (int) (seg.pOffset + (long) idx * 4);
+                int insn = buf.getInt(pos);
+                if ((insn & 0x9F000000) == 0x90000000) {
+                    long immlo = (insn >>> 29) & 0x3L;
+                    long immhi = (insn >>> 5) & 0x7FFFFL;
+                    long imm = (immhi << 2) | immlo;
+                    if ((imm & (1L << 20)) != 0) imm -= (1L << 21);
+                    long pc = seg.pVaddr + (long) idx * 4;
+                    long page = (pc & ~0xFFFL) + (imm << 12);
+                    int rd = insn & 0x1F;
+
+                    for (int j = 1; j <= 4 && (idx + j) < count; j++) {
+                        int ni = buf.getInt(pos + j * 4);
+                        if ((ni & 0xFFC00000) == 0x91000000 && ((ni >>> 5) & 0x1F) == rd) {
+                            long tgtVa = page + ((ni >>> 10) & 0xFFFL);
+                            String matched = targetStrings.get(tgtVa);
+                            if (matched != null) {
+                                hits.add(new StringXrefHit(libPath, pos, matched));
+                                if (hits.size() >= 120) return hits;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return hits;
+    }
+
+    public static List<DisasmLine> disassembleWindow(byte[] data, long centerOffset, int beforeCount, int afterCount) {
+        List<DisasmLine> lines = new ArrayList<>();
+        if (data == null || data.length < 4 || centerOffset < 0) return lines;
+        long alignedCenter = centerOffset & ~3L;
+        long startOff = Math.max(0, alignedCenter - (long) beforeCount * 4);
+        long endOff = Math.min(data.length - 4, alignedCenter + (long) afterCount * 4);
+
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        for (long off = startOff; off <= endOff; off += 4) {
+            int insn = buf.getInt((int) off);
+            lines.add(new DisasmLine(off, insn, decodeArm64Insn(insn, off)));
+        }
+        return lines;
+    }
+
+    public static String decodeArm64Insn(int i, long off) {
+        if (i == 0xD65F03C0) return "RET";
+        if (i == 0xD503201F) return "NOP";
+        if ((i & 0xFFC003E0) == 0xA98003E0) {
+            return String.format(Locale.US, "STP X%d, X%d, [SP, #-...]!  [FUNC]", i & 31, (i >>> 10) & 31);
+        }
+        if ((i & 0x7C000000) == 0x14000000) {
+            String op = ((i >>> 31) != 0) ? "BL" : "B";
+            long imm = i & 0x03FFFFFFL;
+            if ((imm & (1L << 25)) != 0) imm -= (1L << 26);
+            return String.format(Locale.US, "%s 0x%X", op, off + imm * 4);
+        }
+        if ((i & 0xFF000010) == 0x54000000) {
+            String[] conds = {"EQ","NE","CS","CC","MI","PL","VS","VC","HI","LS","GE","LT","GT","LE","AL","NV"};
+            long imm = (i >>> 5) & 0x7FFFFL;
+            if ((imm & (1L << 18)) != 0) imm -= (1L << 19);
+            return String.format(Locale.US, "B.%s 0x%X", conds[i & 15], off + imm * 4);
+        }
+        if ((i & 0x7E000000) == 0x34000000) {
+            String op = (((i >>> 24) & 1) != 0) ? "CBNZ" : "CBZ";
+            String reg = (((i >>> 31) != 0) ? "X" : "W") + (i & 31);
+            long imm = (i >>> 5) & 0x7FFFFL;
+            if ((imm & (1L << 18)) != 0) imm -= (1L << 19);
+            return String.format(Locale.US, "%s %s, 0x%X", op, reg, off + imm * 4);
+        }
+        if ((i & 0x7E000000) == 0x36000000) {
+            String op = (((i >>> 24) & 1) != 0) ? "TBNZ" : "TBZ";
+            int bit = (((i >>> 31) & 1) << 5) | ((i >>> 19) & 31);
+            String reg = (((i >>> 31) != 0) ? "X" : "W") + (i & 31);
+            long imm = (i >>> 5) & 0x3FFFL;
+            if ((imm & (1L << 13)) != 0) imm -= (1L << 14);
+            return String.format(Locale.US, "%s %s, #%d, 0x%X", op, reg, bit, off + imm * 4);
+        }
+        if ((i & 0xFF20FC07) == 0x1E202000) {
+            String sz = (((i >>> 22) & 1) != 0) ? "D" : "S";
+            boolean isZero = (((i >>> 3) & 1) != 0);
+            return String.format(Locale.US, "FCMP %s%d, %s", sz, (i >>> 5) & 31, isZero ? "#0.0" : (sz + ((i >>> 16) & 31)));
+        }
+        if ((i & 0xFF20FC00) == 0x1E203800) {
+            String sz = (((i >>> 22) & 1) != 0) ? "D" : "S";
+            return String.format(Locale.US, "FSUB %s%d, %s%d, %s%d  [SUB]", sz, i & 31, sz, (i >>> 5) & 31, sz, (i >>> 16) & 31);
+        }
+        if ((i & 0xFF20FC00) == 0x1E202800) {
+            String sz = (((i >>> 22) & 1) != 0) ? "D" : "S";
+            return String.format(Locale.US, "FADD %s%d, %s%d, %s%d", sz, i & 31, sz, (i >>> 5) & 31, sz, (i >>> 16) & 31);
+        }
+        if ((i & 0xFFC00000) == 0xBD400000) {
+            return String.format(Locale.US, "LDR S%d, [X%d, #0x%X]", i & 31, (i >>> 5) & 31, ((i >>> 10) & 0xFFF) * 4);
+        }
+        if ((i & 0xFFC00000) == 0xBD000000) {
+            return String.format(Locale.US, "STR S%d, [X%d, #0x%X]  [WRITE]", i & 31, (i >>> 5) & 31, ((i >>> 10) & 0xFFF) * 4);
+        }
+        if ((i & 0xFFC00000) == 0x39400000) {
+            return String.format(Locale.US, "LDRB W%d, [X%d, #0x%X]", i & 31, (i >>> 5) & 31, (i >>> 10) & 0xFFF);
+        }
+        if ((i & 0xFFC00000) == 0x39000000) {
+            return String.format(Locale.US, "STRB W%d, [X%d, #0x%X]  [FLAG]", i & 31, (i >>> 5) & 31, (i >>> 10) & 0xFFF);
+        }
+        if ((i & 0xFFC00000) == 0xF9400000) {
+            return String.format(Locale.US, "LDR X%d, [X%d, #0x%X]", i & 31, (i >>> 5) & 31, ((i >>> 10) & 0xFFF) * 8);
+        }
+        if ((i & 0x7F800000) == 0x52800000) {
+            return String.format(Locale.US, "MOVZ W%d, #0x%X", i & 31, (i >>> 5) & 0xFFFF);
+        }
+        if ((i & 0x9F000000) == 0x90000000) {
+            return String.format(Locale.US, "ADRP X%d, ...", i & 31);
+        }
+        return String.format(Locale.US, "RAW 0x%08X", i);
     }
 
     public static byte[] readEntryFromBundle(Context context, File baseOrBundle, List<File> splits, String targetEntryPath) throws Exception {
@@ -291,49 +491,66 @@ public class ElfArm64Patcher {
     }
 
     public static int applyNativePatches(byte[] soBytes, List<NativePatchRule> rules) {
+        return applyNativePatchesWithLog(soBytes, rules, null);
+    }
+
+    public static int applyNativePatchesWithLog(byte[] soBytes, List<NativePatchRule> rules, List<String> verifyLogs) {
         if (soBytes == null || rules == null || rules.isEmpty()) return 0;
         int applied = 0;
         for (NativePatchRule rule : rules) {
             if (rule.patchBytes == null || rule.patchBytes.length == 0) continue;
             if (rule.fileOffset < 0 || rule.fileOffset + rule.patchBytes.length > soBytes.length) continue;
+            byte[] oldBytes = new byte[rule.patchBytes.length];
+            System.arraycopy(soBytes, (int) rule.fileOffset, oldBytes, 0, oldBytes.length);
             System.arraycopy(rule.patchBytes, 0, soBytes, (int) rule.fileOffset, rule.patchBytes.length);
             applied++;
+            if (verifyLogs != null) {
+                verifyLogs.add(String.format(Locale.US, "0x%X: [%s] -> [%s]",
+                        rule.fileOffset, bytesToHex(oldBytes), bytesToHex(rule.patchBytes)));
+            }
         }
         return applied;
     }
 
-    private static void parseElf64Symbols(String libPath, byte[] data, List<ElfSymbol> outSymbols) {
-        if (data == null || data.length < 64) return;
-        if (data[0] != 0x7F || data[1] != 'E' || data[2] != 'L' || data[3] != 'F') return;
-        if (data[4] != 2 || data[5] != 1) return; // Must be ELF64 Little-Endian
-
+    private static boolean isValidArm64Elf(byte[] data) {
+        if (data == null || data.length < 64) return false;
+        if (data[0] != 0x7F || data[1] != 'E' || data[2] != 'L' || data[3] != 'F') return false;
+        if (data[4] != 2 || data[5] != 1) return false;
         ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
-        int eMachine = buf.getShort(18) & 0xFFFF;
-        if (eMachine != 183) return; // EM_AARCH64 = 183
+        return (buf.getShort(18) & 0xFFFF) == 183;
+    }
 
+    private static List<LoadSegment> parseLoadSegments(byte[] data) {
+        List<LoadSegment> loads = new ArrayList<>();
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         long ePhoff = buf.getLong(32);
-        long eShoff = buf.getLong(40);
         int ePhentsize = buf.getShort(54) & 0xFFFF;
         int ePhnum = buf.getShort(56) & 0xFFFF;
-        int eShentsize = buf.getShort(58) & 0xFFFF;
-        int eShnum = buf.getShort(60) & 0xFFFF;
-
-        // Read PT_LOAD program headers for accurate vaddr -> fileOffset mapping
-        List<LoadSegment> loads = new ArrayList<>();
         if (ePhoff > 0 && ePhentsize >= 56 && ePhnum > 0) {
             for (int i = 0; i < ePhnum; i++) {
                 long off = ePhoff + (long) i * ePhentsize;
                 if (off + 56 > data.length) break;
                 int pType = buf.getInt((int) off);
-                if (pType == 1) { // PT_LOAD
+                if (pType == 1) {
+                    int pFlags = buf.getInt((int) off + 4);
                     long pOffset = buf.getLong((int) off + 8);
                     long pVaddr = buf.getLong((int) off + 16);
                     long pFilesz = buf.getLong((int) off + 32);
-                    loads.add(new LoadSegment(pOffset, pVaddr, pFilesz));
+                    loads.add(new LoadSegment(pOffset, pVaddr, pFilesz, pFlags));
                 }
             }
         }
+        return loads;
+    }
 
+    private static void parseElf64Symbols(String libPath, byte[] data, List<ElfSymbol> outSymbols) {
+        if (!isValidArm64Elf(data)) return;
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        long eShoff = buf.getLong(40);
+        int eShentsize = buf.getShort(58) & 0xFFFF;
+        int eShnum = buf.getShort(60) & 0xFFFF;
+
+        List<LoadSegment> loads = parseLoadSegments(data);
         if (eShoff <= 0 || eShentsize < 64 || eShnum <= 0) return;
 
         Map<String, ElfSymbol> unique = new LinkedHashMap<>();
@@ -342,7 +559,6 @@ public class ElfArm64Patcher {
             long shPos = eShoff + (long) i * eShentsize;
             if (shPos + 64 > data.length) break;
             int shType = buf.getInt((int) shPos + 4);
-            // SHT_SYMTAB = 2, SHT_DYNSYM = 11
             if (shType != 2 && shType != 11) continue;
 
             long symOffset = buf.getLong((int) shPos + 24);
@@ -368,7 +584,7 @@ public class ElfArm64Patcher {
                 long stValue = buf.getLong((int) entPos + 8);
                 long stSize = buf.getLong((int) entPos + 16);
 
-                int symType = stInfo & 0x0F; // STT_FUNC = 2
+                int symType = stInfo & 0x0F;
                 if (symType != 2 || stShndx == 0 || stValue == 0) continue;
 
                 String name = readCString(data, (int) (strOffset + stName), (int) (strOffset + strSize));
@@ -406,7 +622,16 @@ public class ElfArm64Patcher {
                 return (vaddr - seg.pVaddr) + seg.pOffset;
             }
         }
-        return vaddr; // Fallback if flat mapped
+        return vaddr;
+    }
+
+    private static long fileOffsetToVaddr(long fileOff, List<LoadSegment> loads) {
+        for (LoadSegment seg : loads) {
+            if (fileOff >= seg.pOffset && fileOff < seg.pOffset + seg.pFilesz) {
+                return (fileOff - seg.pOffset) + seg.pVaddr;
+            }
+        }
+        return -1;
     }
 
     private static String readCString(byte[] data, int start, int limit) {

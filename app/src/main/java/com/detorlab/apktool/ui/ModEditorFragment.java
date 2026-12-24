@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -61,7 +62,8 @@ public class ModEditorFragment extends Fragment {
     private MaterialButton btnPickRemovePerms, btnBuildModdedApk, btnBuildEditedApk, btnExportIl2cpp, btnModUninstallOrig;
     private TextView tvNativeTarget, tvNativeQueueSummary, tvAssetEditorSummary;
     private EditText etNativeOffset, etNativeCustomHex;
-    private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk;
+    private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk, btnSelectIapHooksDialog;
+    private CheckBox cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
 
     // 1-Click Toggle States
     private boolean modNoAds = true;
@@ -247,6 +249,10 @@ public class ModEditorFragment extends Fragment {
         btnPickNativeLib = v.findViewById(R.id.btnPickNativeLib);
         btnPickArm64Preset = v.findViewById(R.id.btnPickArm64Preset);
         btnBuildNativeApk = v.findViewById(R.id.btnBuildNativeApk);
+        btnSelectIapHooksDialog = v.findViewById(R.id.btnSelectIapHooksDialog);
+        cbQuickClone1Click = v.findViewById(R.id.cbQuickClone1Click);
+        cbNativeInclude1Click = v.findViewById(R.id.cbNativeInclude1Click);
+        cbNativeQuickClone = v.findViewById(R.id.cbNativeQuickClone);
 
         modderTabs.addTab(modderTabs.newTab().setText("1-Click"));
         modderTabs.addTab(modderTabs.newTab().setText("Native .so"));
@@ -314,6 +320,9 @@ public class ModEditorFragment extends Fragment {
         v.findViewById(R.id.btnEditJsonAsset).setOnClickListener(view -> openAssetJsonEditorPicker());
         v.findViewById(R.id.btnReplaceAssetFile).setOnClickListener(view -> openReplaceAssetPathDialog());
         btnBuildNativeApk.setOnClickListener(view -> buildNativeAndAssetPatchedApk());
+        btnSelectIapHooksDialog.setOnClickListener(view -> openSelectIapHooksDialog());
+        v.findViewById(R.id.btnXrefScanNative).setOnClickListener(view -> openArm64XrefPrompt());
+        v.findViewById(R.id.btnDisasmOffset).setOnClickListener(view -> openDisasmCurrentOffset());
 
         v.findViewById(R.id.btnModPickApk).setOnClickListener(view -> modApkPicker.launch(new String[]{"*/*"}));
         v.findViewById(R.id.btnScanModHooks).setOnClickListener(view -> runSmartModScan());
@@ -441,7 +450,14 @@ public class ModEditorFragment extends Fragment {
             else if (SmartModScanner.CAT_AMMO_FUEL.equals(c.category)) ammoCount++;
         }
 
-        tvPurchaseShieldBadge.setText("Purchase Loop Filter: " + res.billingTrapsBlocked + " billing/IAP traps auto-blocked");
+        int iapSelected = 0;
+        for (SmartModScanner.ModCandidate ic : res.iapCandidates) {
+            if (ic.selected) iapSelected++;
+        }
+        tvPurchaseShieldBadge.setText("Purchase Loop Filter: " + res.billingTrapsBlocked + " traps auto-blocked (" + res.iapCandidates.size() + " inspectable)");
+        if (btnSelectIapHooksDialog != null) {
+            btnSelectIapHooksDialog.setText("Pick Filtered IAP / Coin Hooks (" + iapSelected + "/" + res.iapCandidates.size() + ")");
+        }
         tvDetectedMethodsHeader.setText("Manual Hooks: " + selectedCount + "/" + res.dexCandidates.size() + " selected");
         tvDetectedMethodsPreview.setText("Found -> God:" + godCount + " | Coins:" + coinCount
                 + " | Pro:" + proCount + " | Ammo/Fuel:" + ammoCount
@@ -526,7 +542,7 @@ public class ModEditorFragment extends Fragment {
             Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks) {
+        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
             Toast.makeText(getContext(), "Kam se kam 1 mod button ON karein", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -539,7 +555,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v4.1 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v4.2 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -580,6 +596,19 @@ public class ModEditorFragment extends Fragment {
                                 opts.customMethodGuards.put(c.methodKey, c.guardSpec);
                             }
                         }
+                    }
+                    for (SmartModScanner.ModCandidate ic : lastModScan.iapCandidates) {
+                        if (ic.selected) {
+                            opts.customMethodMods.put(ic.methodKey, ic.modAction);
+                        }
+                    }
+                }
+                if (!nativePatchQueue.isEmpty()) opts.nativePatches.addAll(nativePatchQueue);
+                if (!customAssetQueue.isEmpty()) opts.customAssetOverrides.putAll(customAssetQueue);
+                if (cbQuickClone1Click != null && cbQuickClone1Click.isChecked()) {
+                    String basePkg = SharedApkState.getCurrentPackageName();
+                    if (basePkg != null && !basePkg.isEmpty() && !basePkg.endsWith(".detormod")) {
+                        opts.newPackageName = basePkg + ".detormod";
                     }
                 }
 
@@ -1060,27 +1089,83 @@ public class ModEditorFragment extends Fragment {
             return;
         }
 
-        DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
-        opts.mergeUniversalApk = true;
-        opts.killSignature = true;
-        opts.stubAdSdks = false;
-        opts.neutralizeAdUrls = false;
-        opts.disableManifestAds = false;
-        opts.removeTelegramPopups = false;
-        opts.alignAndSign = true;
-        opts.nativePatches.addAll(nativePatchQueue);
-        opts.customAssetOverrides.putAll(customAssetQueue);
+        final boolean mergeOneClick = cbNativeInclude1Click != null && cbNativeInclude1Click.isChecked();
+        final boolean quickClone = cbNativeQuickClone != null && cbNativeQuickClone.isChecked();
+        final int coinVal = parsePositiveInt(etCustomCoinsVal.getText().toString(), 9999999);
+        final int hpVal = parsePositiveInt(etCustomHpVal.getText().toString(), 999999);
+        final String brandToast = etBrandToast.getText().toString().trim();
 
         btnBuildModdedApk.setEnabled(false);
         btnBuildEditedApk.setEnabled(false);
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[NativePatcher v4.1] Building Universal APK with "
-                + nativePatchQueue.size() + " ARM64 patch(es) & " + customAssetQueue.size() + " asset override(s)...");
+        tvModConsole.setText("[Unified v4.2] Building Universal APK -> Native:" + nativePatchQueue.size()
+                + " | Assets:" + customAssetQueue.size()
+                + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
         executor.execute(() -> {
             try {
+                DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
+                opts.mergeUniversalApk = true;
+                opts.killSignature = true;
+                opts.alignAndSign = true;
+                opts.nativePatches.addAll(nativePatchQueue);
+                opts.customAssetOverrides.putAll(customAssetQueue);
+
+                if (mergeOneClick) {
+                    opts.stubAdSdks = modNoAds;
+                    opts.neutralizeAdUrls = modNoAds;
+                    opts.disableManifestAds = modNoAds;
+                    opts.removeTelegramPopups = modNoAds;
+                    opts.bypassRootCheck = modBypass;
+                    opts.disableForceUpdate = modBypass;
+                    opts.zeroAssetPrices = modCoins;
+                    opts.boostAssetRewards = modCoins;
+                    opts.boostPlayerAssetHealth = modGod;
+                    opts.customCoinValue = coinVal;
+                    opts.customHealthValue = hpVal;
+                    opts.customToastMsg = brandToast.isEmpty() ? null : brandToast;
+
+                    boolean needsHookScan = modCoins || modGod || modPro || modAmmoFuel;
+                    if (needsHookScan && (lastModScan == null || !target.equals(lastScannedFile))) {
+                        runOnUi(() -> appendConsole("[Unified] Auto-scanning safe DEX hooks..."));
+                        lastModScan = SmartModScanner.scan(requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                        lastScannedFile = target;
+                        userCustomizedManualHooks = false;
+                        applyToggleCategoriesToScan(lastModScan);
+                        runOnUi(() -> renderModScanResult(lastModScan));
+                    }
+                    if (lastModScan != null) {
+                        if (!userCustomizedManualHooks) applyToggleCategoriesToScan(lastModScan);
+                        for (SmartModScanner.ModCandidate c : lastModScan.dexCandidates) {
+                            if (c.selected) {
+                                opts.customMethodMods.put(c.methodKey, c.modAction);
+                                if (c.guardSpec != null && !c.guardSpec.isEmpty()) {
+                                    opts.customMethodGuards.put(c.methodKey, c.guardSpec);
+                                }
+                            }
+                        }
+                        for (SmartModScanner.ModCandidate ic : lastModScan.iapCandidates) {
+                            if (ic.selected) {
+                                opts.customMethodMods.put(ic.methodKey, ic.modAction);
+                            }
+                        }
+                    }
+                } else {
+                    opts.stubAdSdks = false;
+                    opts.neutralizeAdUrls = false;
+                    opts.disableManifestAds = false;
+                    opts.removeTelegramPopups = false;
+                }
+
+                if (quickClone) {
+                    String basePkg = SharedApkState.getCurrentPackageName();
+                    if (basePkg != null && !basePkg.isEmpty() && !basePkg.endsWith(".detormod")) {
+                        opts.newPackageName = basePkg + ".detormod";
+                        runOnUi(() -> appendConsole("[Clone] Package -> " + opts.newPackageName + " (Android 13-17 perms auto-renamed)"));
+                    }
+                }
                 File out = ApkRepackerSigner.mergeAndPatchToUniversalApk(
                         requireContext(), target, SharedApkState.getCurrentSplitFiles(),
                         SharedApkState.getCurrentApkName(), opts, "_detor_native",
@@ -1121,6 +1206,160 @@ public class ModEditorFragment extends Fragment {
             while ((len = fis.read(buf)) > 0) bos.write(buf, 0, len);
         }
         return bos.toByteArray();
+    }
+
+
+    // =========================================================================
+    // v4.2 SURGICAL IAP HOOK PICKER, ARM64 STRING XREF SCANNER & DISASSEMBLER
+    // =========================================================================
+    private void openSelectIapHooksDialog() {
+        if (lastModScan == null) {
+            Toast.makeText(getContext(), "Pehle 'Scan Hooks' tap karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (lastModScan.iapCandidates.isEmpty()) {
+            Toast.makeText(getContext(), "Is APK mein koi selectable IAP/Coin hook nahi mila", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[lastModScan.iapCandidates.size()];
+        boolean[] checked = new boolean[lastModScan.iapCandidates.size()];
+        for (int i = 0; i < lastModScan.iapCandidates.size(); i++) {
+            labels[i] = lastModScan.iapCandidates.get(i).shortLabel;
+            checked[i] = lastModScan.iapCandidates.get(i).selected;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Filtered IAP / Billing Hooks (Pick 1-2 Carefully!)")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
+                    lastModScan.iapCandidates.get(which).selected = isChecked;
+                    userCustomizedManualHooks = true;
+                })
+                .setPositiveButton("Apply", (d, w) -> renderModScanResult(lastModScan))
+                .setNegativeButton("Clear IAP", (d, w) -> {
+                    for (SmartModScanner.ModCandidate ic : lastModScan.iapCandidates) ic.selected = false;
+                    renderModScanResult(lastModScan);
+                })
+                .show();
+    }
+
+    private void openArm64XrefPrompt() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (selectedNativeLibPath == null || selectedNativeLibPath.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle 'Scan .so Libs' tap karein taaki target .so select ho", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        EditText etKeys = new EditText(requireContext());
+        etKeys.setHint("Keywords (comma separated)");
+        etKeys.setText("fuel,out_of_fuel,driver,coin,crash");
+        etKeys.setSingleLine(true);
+
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 24, 48, 8);
+        box.addView(etKeys, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64 String XREF Scan (" + selectedNativeLibPath.substring(selectedNativeLibPath.lastIndexOf('/') + 1) + ")")
+                .setView(box)
+                .setPositiveButton("Scan XREFs", (d, w) -> runArm64XrefScan(etKeys.getText().toString().trim()))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void runArm64XrefScan(String keywordCsv) {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || selectedNativeLibPath == null || keywordCsv.isEmpty()) return;
+
+        progressModScan.setVisibility(View.VISIBLE);
+        appendConsole("[ARM64-XREF] Scanning " + selectedNativeLibPath + " for [" + keywordCsv + "]...");
+        executor.execute(() -> {
+            try {
+                byte[] soBytes = ElfArm64Patcher.readEntryFromBundle(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(), selectedNativeLibPath);
+                if (soBytes == null) throw new IllegalStateException("Could not read " + selectedNativeLibPath);
+                List<ElfArm64Patcher.StringXrefHit> hits = ElfArm64Patcher.scanStringXrefs(selectedNativeLibPath, soBytes, keywordCsv);
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    appendConsole("[ARM64-XREF] Found " + hits.size() + " code XREF(s).");
+                    if (hits.isEmpty()) {
+                        Toast.makeText(getContext(), "No ARM64 string XREFs found for: " + keywordCsv, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] rows = new String[hits.size()];
+                    for (int i = 0; i < hits.size(); i++) rows[i] = hits.get(i).displayLine();
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Tap XREF To Open Live Disassembler (" + hits.size() + ")")
+                            .setItems(rows, (dlg, which) -> {
+                                ElfArm64Patcher.StringXrefHit chosen = hits.get(which);
+                                etNativeOffset.setText(String.format(Locale.US, "0x%X", chosen.codeFileOffset));
+                                showDisasmDialogForBytes(soBytes, chosen.codeFileOffset, chosen.matchedString);
+                            })
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    appendConsole("[ARM64-XREF ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "XREF error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void openDisasmCurrentOffset() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || selectedNativeLibPath == null) {
+            Toast.makeText(getContext(), "Pehle 'Scan .so Libs' tap karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long offset = ElfArm64Patcher.parseHexOffset(etNativeOffset.getText().toString());
+        if (offset < 0) {
+            Toast.makeText(getContext(), "Valid hex offset daalein (e.g. 0x4D1A84)", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        progressModScan.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                byte[] soBytes = ElfArm64Patcher.readEntryFromBundle(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(), selectedNativeLibPath);
+                if (soBytes == null) throw new IllegalStateException("Library not found");
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    showDisasmDialogForBytes(soBytes, offset, String.format(Locale.US, "0x%X", offset));
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Disasm error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void showDisasmDialogForBytes(byte[] soBytes, long centerOffset, String titleHint) {
+        List<ElfArm64Patcher.DisasmLine> lines = ElfArm64Patcher.disassembleWindow(soBytes, centerOffset, 18, 18);
+        if (lines.isEmpty()) {
+            Toast.makeText(getContext(), "Offset out of bounds", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] rows = new String[lines.size()];
+        for (int i = 0; i < lines.size(); i++) rows[i] = lines.get(i).displayLine(centerOffset & ~3L);
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64 Disasm (" + titleHint + ") — Tap Line To Pick Offset")
+                .setItems(rows, (d, which) -> {
+                    ElfArm64Patcher.DisasmLine picked = lines.get(which);
+                    etNativeOffset.setText(String.format(Locale.US, "0x%X", picked.fileOffset));
+                    appendConsole("[Disasm] Picked " + picked.displayLine(-1));
+                })
+                .setNeutralButton("Scroll Up (-0x40)", (d, w) -> showDisasmDialogForBytes(soBytes, Math.max(0, centerOffset - 0x40), titleHint))
+                .setPositiveButton("Scroll Down (+0x40)", (d, w) -> showDisasmDialogForBytes(soBytes, Math.min(soBytes.length - 4L, centerOffset + 0x40), titleHint))
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     @Override

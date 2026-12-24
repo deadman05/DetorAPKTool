@@ -297,8 +297,10 @@ public class ApkRepackerSigner {
                                 if (!matchingRules.isEmpty()) {
                                     log.onLog("   -> Patching native " + targetName + " (" + matchingRules.size() + " rule(s))...");
                                     byte[] soBytes = readStreamAll(zf.getInputStream(entry));
-                                    int applied = ElfArm64Patcher.applyNativePatches(soBytes, matchingRules);
+                                    List<String> verifyLogs = new ArrayList<>();
+                                    int applied = ElfArm64Patcher.applyNativePatchesWithLog(soBytes, matchingRules, verifyLogs);
                                     nativePatchesApplied += applied;
+                                    for (String vLine : verifyLogs) log.onLog("      [OK] " + vLine);
                                     writeAlignedBytesEntry(zos, cos, targetName, soBytes, true, options.alignAndSign ? 4096 : 0);
                                     writtenEntries.add(targetName);
                                     continue;
