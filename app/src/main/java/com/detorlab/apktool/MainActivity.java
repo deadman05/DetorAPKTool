@@ -177,7 +177,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView credit = new TextView(this);
         credit.setPadding(0, 28, 0, 0);
-        credit.setText("Detor APK Tool v3.0 Pro\nDeveloped by @iTsDetor | @DetorLab\nAnti-Split • SigKill • Coins/Pro Modder • Cloner • Diff • SSL Bypass • AdShield VPN");
+        credit.setText("Detor APK Tool v4.0 Ultra\nDeveloped by @iTsDetor | @DetorLab\n1-Click Game Modder • Strict Purchase Filter • Bot-Safe God Mode • Anti-Root/Update • Anti-Split • SigKill • Cloner • Diff • AdShield VPN");
         credit.setTextSize(12f);
         layout.addView(credit);
 

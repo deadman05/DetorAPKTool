@@ -5,24 +5,20 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
+import android.widget.Toast;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
-/**
- * Runtime PMS Signature Killer Hook:
- *  - Intercepts ActivityThread.sPackageManager & ApplicationPackageManager.mPM via IPackageManager Proxy
- *  - Spoofs PackageInfo.signatures (legacy) and PackageInfo.signingInfo (API 28+)
- *  - Handles getPackageInfo & getPackageInfoVersioned (Android 13-15)
- *  - Spoofs checkSignatures -> SIGNATURE_MATCH (0)
- *  - Spoofs getInstallerPackageName -> com.android.vending (Play Store)
- */
 public final class SigKillHook {
 
     private static volatile boolean sStaticHooked = false;
+    private static volatile boolean sToastShown = false;
     private static volatile Object sProxyPm = null;
 
     private SigKillHook() {}
@@ -60,9 +56,7 @@ public final class SigKillHook {
             sPmField.set(currentAt, proxy);
             sProxyPm = proxy;
             sStaticHooked = true;
-        } catch (Throwable ignored) {
-            // Never crash target app if hidden API reflection is restricted
-        }
+        } catch (Throwable ignored) {}
     }
 
     public static void install(Context context, String targetPkg, String origSigBase64) {
@@ -77,8 +71,24 @@ public final class SigKillHook {
                     mPmField.set(pm, sProxyPm);
                 }
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void showOptionalToast(final Context context, final String message) {
+        if (sToastShown || context == null || message == null) return;
+        if (message.trim().isEmpty() || message.startsWith("__DETOR_")) return;
+        sToastShown = true;
+        try {
+            final Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Toast.makeText(appCtx, message, Toast.LENGTH_LONG).show();
+                    } catch (Throwable ignored) {}
+                }
+            }, 900L);
+        } catch (Throwable ignored) {}
     }
 
     private static Field findField(Class<?> cls, String name) {

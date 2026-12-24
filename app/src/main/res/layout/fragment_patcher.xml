@@ -88,7 +88,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Core Ad, Anti-Split &amp; SigKill Engine (v3.0)"
+                android:text="Core Ad, Anti-Split &amp; SigKill Engine (v4.0)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -166,6 +166,26 @@
                 android:textColor="@color/accent_purple"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swRootBypass"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="false"
+                android:text="Anti-Root / Anti-Emulator / Anti-Frida Bypass"
+                android:textColor="@color/accent_amber"
+                android:textSize="12sp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swNoForceUpdate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:checked="false"
+                android:text="Disable Force Update &amp; Update Prompts"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/swSslBypass"
@@ -373,7 +393,7 @@
             android:padding="12dp"
             android:background="@drawable/bg_terminal"
             android:fontFamily="monospace"
-            android:text="[DetorPatcher v3.0 Pro] Ready. Anti-Split outputs universal single .APK for direct install on any phone."
+            android:text="[DetorPatcher v4.0 Ultra] Ready. Anti-Split outputs universal single .APK for direct install on any phone."
             android:textColor="#A7F3D0"
             android:textSize="11sp"
             android:textIsSelectable="true" />

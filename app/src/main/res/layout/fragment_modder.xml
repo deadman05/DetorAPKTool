@@ -27,136 +27,19 @@
             android:orientation="vertical"
             android:padding="14dp">
 
-            <!-- SECTION 1: COINS, PRO UNLOCK & ASSET PRICE MODDER -->
+            <!-- =================================================== -->
+            <!-- TAB 1: 1-CLICK SMART MODDER DASHBOARD               -->
+            <!-- =================================================== -->
             <LinearLayout
                 android:id="@+id/panelCoinsPro"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <!-- Target Bar -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="14dp"
-                    android:background="@drawable/bg_card">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Smart Currency, Pro/VIP &amp; IL2CPP Scanner"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvModTarget"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Target: Pehle Apps ya Scanner tab se APK select karein"
-                        android:textColor="@color/accent_cyan"
-                        android:textSize="12sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="horizontal">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnModPickApk"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1"
-                            android:text="Pick APK"
-                            android:textSize="12sp"
-                            android:textColor="@color/text_primary"
-                            app:strokeColor="@color/stroke_subtle"
-                            app:icon="@drawable/ic_folder"
-                            app:iconSize="15dp"
-                            app:iconTint="@color/accent_emerald"
-                            app:cornerRadius="8dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnScanModHooks"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1.3"
-                            android:layout_marginStart="8dp"
-                            android:text="Scan Coins / Pro"
-                            android:textSize="12sp"
-                            android:textColor="@color/bg_primary"
-                            android:textStyle="bold"
-                            app:backgroundTint="@color/accent_emerald"
-                            app:icon="@drawable/ic_spark"
-                            app:iconSize="15dp"
-                            app:iconTint="@color/bg_primary"
-                            app:cornerRadius="8dp" />
-                    </LinearLayout>
-
-                    <ProgressBar
-                        android:id="@+id/progressModScan"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:indeterminate="true"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <!-- Asset JSON/XML Price Modder -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="vertical"
-                    android:padding="14dp"
-                    android:background="@drawable/bg_card">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Asset Shop Config Modder (JSON / XML)"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvAssetScanSummary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Offline games ke shop.json / items.xml configs scan karke zero-price ya 10x rewards apply karein."
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/swZeroPrices"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:checked="false"
-                        android:text="Zero Shop Prices (price / cost / coinCost -&gt; 0)"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/swBoostRewards"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:checked="false"
-                        android:text="10x Level &amp; Mission Rewards (reward / bonus * 10)"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- Detected DEX Currency / Pro Methods Card -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
                     android:orientation="vertical"
                     android:padding="14dp"
                     android:background="@drawable/bg_card">
@@ -167,37 +50,596 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/tvDetectedMethodsHeader"
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Detected DEX Mod Hooks (0)"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="1-Click Smart Modder"
+                                android:textColor="@color/text_primary"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvModTarget"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="Target: Koi APK selected nahi hai"
+                                android:textColor="@color/accent_cyan"
+                                android:textSize="11sp"
+                                android:maxLines="1"
+                                android:ellipsize="end" />
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModPickApk"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:text="Pick APK"
+                            android:textSize="11sp"
                             android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:icon="@drawable/ic_folder"
+                            app:iconSize="14dp"
+                            app:iconTint="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvPurchaseShieldBadge"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="5dp"
+                        android:background="@drawable/bg_terminal"
+                        android:text="Purchase Loop Filter: ACTIVE (Billing/IAP/Popup hooks auto-blocked)"
+                        android:textColor="@color/accent_emerald"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <!-- 1-Click Mod Buttons Grid (2x3 Clean Tactile Cards) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Tap To Toggle Mods"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMegaModPreset"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:text="MEGA MOD"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/accent_amber" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResetPresets"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:text="Reset"
+                        android:textSize="11sp"
+                        android:textColor="@color/text_muted" />
+                </LinearLayout>
+
+                <!-- Row 1: NO ADS | UNLIMITED COINS -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/cardModNoAds"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_vertical"
+                        android:padding="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="@drawable/bg_toggle_on_emerald">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/ivModNoAds"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:src="@drawable/ic_noads"
+                                app:tint="@color/accent_emerald"
+                                android:contentDescription="No Ads" />
+
+                            <TextView
+                                android:id="@+id/tvModNoAdsState"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="end"
+                                android:text="ON"
+                                android:textColor="@color/accent_emerald"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="No Ads"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSelectMethodsDialog"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                        <TextView
                             android:layout_width="wrap_content"
-                            android:layout_height="34dp"
-                            android:text="Select Hooks"
-                            android:textSize="11sp"
-                            android:textColor="@color/accent_cyan"
-                            app:strokeColor="@color/accent_cyan"
-                            app:cornerRadius="8dp" />
+                            android:layout_height="wrap_content"
+                            android:text="40+ SDKs + TG Popups"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
                     </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/cardModCoins"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:orientation="vertical"
+                        android:gravity="center_vertical"
+                        android:padding="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="@drawable/bg_toggle_off">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/ivModCoins"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:src="@drawable/ic_coins"
+                                app:tint="@color/text_muted"
+                                android:contentDescription="Coins" />
+
+                            <TextView
+                                android:id="@+id/tvModCoinsState"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="end"
+                                android:text="OFF"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Unlimited Coins"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Gems + Free Shop"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Row 2: GOD MODE | PRO / VIP UNLOCK -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/cardModGod"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_vertical"
+                        android:padding="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="@drawable/bg_toggle_off">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/ivModGod"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:src="@drawable/ic_heart"
+                                app:tint="@color/text_muted"
+                                android:contentDescription="God Mode" />
+
+                            <TextView
+                                android:id="@+id/tvModGodState"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="end"
+                                android:text="OFF"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="God Mode"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Player-Only (Bot Safe)"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/cardModPro"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:orientation="vertical"
+                        android:gravity="center_vertical"
+                        android:padding="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="@drawable/bg_toggle_off">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/ivModPro"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:src="@drawable/ic_crown"
+                                app:tint="@color/text_muted"
+                                android:contentDescription="Pro VIP" />
+
+                            <TextView
+                                android:id="@+id/tvModProState"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="end"
+                                android:text="OFF"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Pro / VIP"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Local Premium Unlock"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Row 3: AMMO & FUEL | ANTI-ROOT & NO-UPDATE -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/cardModAmmoFuel"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_vertical"
+                        android:padding="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="@drawable/bg_toggle_off">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/ivModAmmoFuel"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:src="@drawable/ic_bolt"
+                                app:tint="@color/text_muted"
+                                android:contentDescription="Ammo Fuel" />
+
+                            <TextView
+                                android:id="@+id/tvModAmmoFuelState"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="end"
+                                android:text="OFF"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Ammo &amp; Fuel"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Nitro / Energy / Stamina"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/cardModBypass"
+                        android:layout_width="0dp"
+                        android:layout_height="76dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:orientation="vertical"
+                        android:gravity="center_vertical"
+                        android:padding="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="@drawable/bg_toggle_off">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/ivModBypass"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:src="@drawable/ic_lock_open"
+                                app:tint="@color/text_muted"
+                                android:contentDescription="Anti Root" />
+
+                            <TextView
+                                android:id="@+id/tvModBypassState"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:gravity="end"
+                                android:text="OFF"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Anti-Root / Update"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Bypass Root &amp; Update"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Custom Values & Optional Brand Toast -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:background="@drawable/bg_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/etCustomCoinsVal"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="10dp"
+                            android:background="@drawable/bg_terminal"
+                            android:hint="Coins: 9999999"
+                            android:text="9999999"
+                            android:inputType="number"
+                            android:textColor="@color/accent_amber"
+                            android:textColorHint="@color/text_muted"
+                            android:textSize="12sp"
+                            android:singleLine="true" />
+
+                        <EditText
+                            android:id="@+id/etCustomHpVal"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:paddingHorizontal="10dp"
+                            android:background="@drawable/bg_terminal"
+                            android:hint="HP: 999999"
+                            android:text="999999"
+                            android:inputType="number"
+                            android:textColor="@color/accent_cyan"
+                            android:textColorHint="@color/text_muted"
+                            android:textSize="12sp"
+                            android:singleLine="true" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/etBrandToast"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="8dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="Optional Startup Toast (e.g. Modded by @DetorLab — blank = none)"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp"
+                        android:singleLine="true" />
+                </LinearLayout>
+
+                <!-- Primary 1-Click Build Button -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBuildModdedApk"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="12dp"
+                    android:text="Build 1-Click Universal APK"
+                    android:textColor="@color/bg_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/accent_emerald"
+                    app:icon="@drawable/ic_spark"
+                    app:iconTint="@color/bg_primary"
+                    app:cornerRadius="12dp" />
+
+                <ProgressBar
+                    android:id="@+id/progressModScan"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:indeterminate="true"
+                    android:visibility="gone" />
+
+                <!-- Manual Advanced Hooks & IL2CPP Tools Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:id="@+id/tvDetectedMethodsHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Manual Hooks &amp; Fine-Tune (Optional)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvDetectedMethodsPreview"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:fontFamily="monospace"
-                        android:text="Tap 'Scan Coins / Pro' to detect getCoins, spendCoins, isPremium, isVip, isPro &amp; Unity IL2CPP symbols."
+                        android:layout_marginTop="4dp"
+                        android:text="1-Click build automatically smart-hooks select karta hai. Agar manually hooks dekhne ya tick/untick karne hon toh neeche Scan tap karein."
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScanModHooks"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="Scan Hooks"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSelectMethodsDialog"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Manual Pick"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/tvIl2cppInfo"
@@ -210,24 +652,29 @@
                         android:textColor="@color/accent_purple"
                         android:textSize="11sp"
                         android:visibility="gone" />
-                </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnBuildModdedApk"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="12dp"
-                    android:text="Apply Selected Mods &amp; Build Universal APK"
-                    android:textColor="@color/bg_primary"
-                    android:textStyle="bold"
-                    app:backgroundTint="@color/accent_emerald"
-                    app:icon="@drawable/ic_wrench"
-                    app:iconTint="@color/bg_primary"
-                    app:cornerRadius="10dp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnExportIl2cpp"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="6dp"
+                        android:text="Export Unity IL2CPP Symbols Report"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_purple"
+                        app:strokeColor="@color/accent_purple"
+                        app:icon="@drawable/ic_export"
+                        app:iconSize="14dp"
+                        app:iconTint="@color/accent_purple"
+                        app:cornerRadius="8dp"
+                        android:visibility="gone" />
+                </LinearLayout>
 
             </LinearLayout>
 
-            <!-- SECTION 2: QUICK EDITOR, CLONER, PERMISSIONS & STRING REPLACE -->
+            <!-- =================================================== -->
+            <!-- TAB 2: QUICK EDITOR, CLONER, PERMS & STRING REPLACE -->
+            <!-- =================================================== -->
             <LinearLayout
                 android:id="@+id/panelQuickEditor"
                 android:layout_width="match_parent"
@@ -312,7 +759,7 @@
                             android:layout_marginStart="8dp"
                             android:paddingHorizontal="10dp"
                             android:background="@drawable/bg_terminal"
-                            android:hint="Version Code (number)"
+                            android:hint="Version Code (e.g. 9999)"
                             android:inputType="number"
                             android:textColor="@color/text_primary"
                             android:textColorHint="@color/text_muted"
@@ -365,7 +812,6 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- DEX String Find & Replace -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -381,14 +827,6 @@
                         android:textColor="@color/accent_cyan"
                         android:textSize="13sp"
                         android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Kisi modder ka watermark, popup text ya API URL search karke replace karein."
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
 
                     <EditText
                         android:id="@+id/etStringFind"
@@ -432,7 +870,9 @@
 
             </LinearLayout>
 
-            <!-- SECTION 3: APK DIFF / COMPARE CHECKER (ORIGINAL VS MOD) -->
+            <!-- =================================================== -->
+            <!-- TAB 3: APK DIFF / COMPARE CHECKER                   -->
+            <!-- =================================================== -->
             <LinearLayout
                 android:id="@+id/panelApkDiff"
                 android:layout_width="match_parent"
@@ -459,7 +899,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="2 APKs compare karein: pata chalega modded APK mein kaunsi nayi .dex/.so files, extra permissions, trackers ya Telegram links add kiye gaye hain."
+                        android:text="2 APKs compare karein: pata chalega modded APK mein kaunsi nayi .dex/.so files, extra permissions ya Telegram links add kiye gaye hain."
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
 
@@ -543,7 +983,7 @@
                     android:textIsSelectable="true" />
             </LinearLayout>
 
-            <!-- SHARED OUTPUT ACTIONS & CONSOLE FOR MODDER / EDITOR -->
+            <!-- SHARED OUTPUT ACTIONS & LIVE CONSOLE -->
             <LinearLayout
                 android:id="@+id/layoutModOutput"
                 android:layout_width="match_parent"
@@ -592,6 +1032,22 @@
                         app:strokeColor="@color/accent_cyan"
                         app:cornerRadius="8dp" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnModUninstallOrig"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="8dp"
+                    android:text="Uninstall Original App (Fix Signature Conflict)"
+                    android:textSize="11sp"
+                    android:textColor="@color/accent_red"
+                    app:strokeColor="@color/accent_red"
+                    app:icon="@drawable/ic_trash"
+                    app:iconSize="14dp"
+                    app:iconTint="@color/accent_red"
+                    app:cornerRadius="8dp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView
@@ -604,7 +1060,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v3.0] Ready."
+                android:text="[DetorModder v4.0 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

@@ -4,10 +4,13 @@ import android.content.Context;
 
 import com.detorlab.apktool.util.FileHelper;
 
+import org.jf.dexlib2.AccessFlags;
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.ClassDef;
+import org.jf.dexlib2.iface.Field;
 import org.jf.dexlib2.iface.Method;
+import org.jf.dexlib2.iface.MethodImplementation;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,24 +29,36 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * 3-Layer Game & App Mod Target Scanner:
- *  Layer 1: Java/Kotlin DEX Currency Getters, Free-Shop Spenders, and Pro/VIP Boolean Unlocks
- *  Layer 2: Offline Asset JSON/XML Shop & Reward Config Files
- *  Layer 3: Unity IL2CPP global-metadata.dat Currency & Unlock Symbol Finder
+ * v4.0 Ultra Smart Mod Scanner:
+ *  - Strict Billing / IAP / Purchase Loop Shield (tracks blocked traps!)
+ *  - Player-Only God Mode + Bot-Safe Runtime Guard Detection
+ *  - Unlimited Coins / Gems / Free-Shop Scanner
+ *  - Unlimited Ammo / Fuel / Nitro / Energy Scanner (Player-Only / Bot-Safe)
+ *  - Pro / VIP / Ad-Free Boolean Unlock Scanner
+ *  - Unity IL2CPP global-metadata.dat Symbol Extractor
  */
 public class SmartModScanner {
+
+    public static final String CAT_GOD_PLAYER = "GOD_PLAYER";
+    public static final String CAT_GOD_GUARDED = "GOD_GUARDED";
+    public static final String CAT_AMMO_FUEL = "AMMO_FUEL";
+    public static final String CAT_COINS = "COINS";
+    public static final String CAT_FREE_SHOP = "FREE_SHOP";
+    public static final String CAT_PRO = "PRO";
 
     public static class ModCandidate {
         public final String methodKey;
         public final String shortLabel;
         public final String modAction;
+        public final String guardSpec;
         public final String category;
         public boolean selected;
 
-        public ModCandidate(String methodKey, String shortLabel, String modAction, String category, boolean selected) {
+        public ModCandidate(String methodKey, String shortLabel, String modAction, String guardSpec, String category, boolean selected) {
             this.methodKey = methodKey;
             this.shortLabel = shortLabel;
             this.modAction = modAction;
+            this.guardSpec = guardSpec;
             this.category = category;
             this.selected = selected;
         }
@@ -54,6 +69,19 @@ public class SmartModScanner {
         public final List<String> assetConfigFiles = new ArrayList<>();
         public boolean isUnityIl2cpp = false;
         public final Set<String> il2cppSymbols = new LinkedHashSet<>();
+        public int billingTrapsBlocked = 0;
+
+        public String formatIl2cppReport(String appName) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("=== DETOR APK TOOL v4.0 — UNITY IL2CPP SYMBOL REPORT ===\n");
+            sb.append("App: ").append(appName).append("\n");
+            sb.append("Detected Symbols: ").append(il2cppSymbols.size()).append("\n");
+            sb.append("--------------------------------------------------------\n");
+            for (String s : il2cppSymbols) {
+                sb.append("• ").append(s).append("\n");
+            }
+            return sb.toString();
+        }
     }
 
     private static final String[] SKIP_CLASS_PREFIXES = {
@@ -65,20 +93,110 @@ public class SmartModScanner {
         "Lorg/apache/", "Lorg/json/", "Lcom/detorlab/sigkill/"
     };
 
+    // STRICT Billing/Purchase Shield — blocks infinite "Purchase complete" popup loops!
+    private static final String[] BILLING_CLASS_KEYWORDS = {
+        "billing", "purchase", "iab", "iap", "inapp", "vending", "receipt",
+        "transaction", "sku", "storekit", "playstore", "checkout", "order",
+        "offer", "bundle", "paywall", "payment", "market", "amazoniap", "huaweiiap",
+        "inventory", "shopdialog", "product", "subscription", "billingclient"
+    };
+
+    private static final String[] BILLING_METHOD_KEYWORDS = {
+        "purchase", "billing", "consume", "pending", "receipt", "acknowledge",
+        "restore", "order", "sku", "transaction", "rewarded", "iap", "iab",
+        "offer", "claim", "grant", "deliver", "verify", "dialog", "popup",
+        "alert", "toast", "notify", "complete", "callback", "listener",
+        "pack", "bundle", "payment", "paywall", "checkout", "product"
+    };
+
+    private static final String[] ENEMY_BOT_CLASS_KEYWORDS = {
+        "enemy", "enemies", "bot", "bots", "npc", "mob", "mobs", "boss", "zombie",
+        "monster", "opponent", "rival", "computer", "cpu", "aiplayer", "aichar",
+        "aicontroller", "aicar", "aivehicle", "alien", "villain", "creep", "minion",
+        "turret", "obstacle", "hazard", "trap", "bullet", "projectile", "missile"
+    };
+
+    private static final String[] PLAYER_EXCLUSIVE_CLASS_KEYWORDS = {
+        "player", "hero", "protagonist", "localplayer", "myplayer", "userplayer",
+        "mainchar", "mainplayer", "driver", "avatar", "survivor", "selfplayer"
+    };
+
+    private static final String[] POS_GUARD_METHODS = {
+        "isplayer", "islocalplayer", "ishuman", "ishero", "ismainplayer",
+        "isuser", "isplayercontrolled", "iscontrolledbyplayer", "ismyplayer", "isself"
+    };
+    private static final String[] NEG_GUARD_METHODS = {
+        "isbot", "isenemy", "isai", "iscpu", "isnpc", "iscomputer", "ismob", "isopponent", "isboss"
+    };
+    private static final String[] POS_GUARD_FIELDS = {
+        "isplayer", "misplayer", "islocalplayer", "ishuman", "ishero",
+        "isuser", "playercontrolled", "iscontrolledbyplayer", "mplayer"
+    };
+    private static final String[] NEG_GUARD_FIELDS = {
+        "isbot", "misbot", "isenemy", "misenemy", "isai", "misai",
+        "iscpu", "isnpc", "iscomputer", "menemy", "mbot"
+    };
+
+    private static final String[] DAMAGE_DEATH_VOID_METHODS = {
+        "takedamage", "applydamage", "receivedamage", "ondamage", "dodamage",
+        "hurt", "hit", "onhit", "damage", "damageplayer", "hurtplayer",
+        "reducehealth", "decreasehealth", "losehealth", "subhealth", "deducthealth",
+        "loselife", "loselives", "die", "ondeath", "ondead", "kill", "killplayer",
+        "destroyplayer", "playerdie", "playerdeath", "crash", "oncrash", "explode"
+    };
+
+    private static final String[] HEALTH_GETTER_METHODS = {
+        "gethealth", "gethp", "getcurrenthealth", "getcurrenthp", "getmaxhealth",
+        "getmaxhp", "getplayerhealth", "getplayerhp", "getlife", "getlives",
+        "getarmor", "getshield"
+    };
+
+    private static final String[] AMMO_FUEL_GETTER_METHODS = {
+        "getammo", "getbullets", "getmagazine", "getclip", "getfuel", "getnitro",
+        "getboost", "getenergy", "getstamina", "getmana", "getmaxfuel", "getmaxammo"
+    };
+
+    private static final String[] AMMO_FUEL_DRAIN_METHODS = {
+        "consumeammo", "useammo", "spendammo", "decreaseammo", "reduceammo",
+        "consumefuel", "usefuel", "drainfuel", "decreasefuel", "reducefuel",
+        "usenitro", "drainnitro", "consumeenergy", "useenergy", "spendenergy",
+        "consumestamina", "usestamina", "drainstamina", "usemana"
+    };
+
+    private static final String[] DEAD_BOOL_METHODS = {
+        "isdead", "iskilled", "isdying", "hasdied", "isdestroyed", "isgameover", "isoutofhealth", "isoutoffuel"
+    };
+
+    private static final String[] ALIVE_GOD_BOOL_METHODS = {
+        "isalive", "isinvincible", "isinvulnerable", "isgodmode", "isimmortal", "isprotected"
+    };
+
     private static final String[] CURRENCY_WORDS = {
         "coin", "gold", "diamond", "gem", "money", "cash", "credit", "token", "crystal", "ruby", "star"
     };
 
     private static final String[] PRO_BOOLEAN_METHODS = {
         "ispro", "ispremium", "isvip", "issubscribed", "isunlocked", "isadfree",
-        "ispurchased", "haspremium", "haspro", "hasvip", "ispaid", "isfullversion",
+        "haspremium", "haspro", "hasvip", "ispaid", "isfullversion",
         "islicensevalid", "isprouser", "ispremiumuser", "isvipuser", "isremoveads",
         "hasremovedads", "noads", "isadremoved", "checkpremium", "checkpro"
     };
 
     private static final String[] FREE_SHOP_VERBS = {
-        "spend", "deduct", "subtract", "consume", "remove", "pay", "decrease", "use"
+        "spend", "deduct", "subtract", "remove", "pay", "decrease", "use"
     };
+
+    private static class GuardInfo {
+        final String spec;
+        final String label;
+        final boolean isField;
+
+        GuardInfo(String spec, String label, boolean isField) {
+            this.spec = spec;
+            this.label = label;
+            this.isField = isField;
+        }
+    }
 
     public static ScanResult scan(Context context, File baseOrBundle, List<File> splits) throws Exception {
         ScanResult result = new ScanResult();
@@ -141,7 +259,7 @@ public class SmartModScanner {
                 } else if ((lower.startsWith("assets/") || lower.startsWith("res/raw/"))
                         && (lower.endsWith(".json") || lower.endsWith(".xml") || lower.endsWith(".csv"))
                         && entry.getSize() > 16 && entry.getSize() < 1500000) {
-                    if (assetContainsPriceOrReward(zf.getInputStream(entry))) {
+                    if (assetContainsModdableKeys(zf.getInputStream(entry))) {
                         result.assetConfigFiles.add(name);
                     }
                 }
@@ -155,70 +273,132 @@ public class SmartModScanner {
             for (ClassDef cls : dex.getClasses()) {
                 String type = cls.getType();
                 if (isLibraryClass(type)) continue;
+
                 String shortCls = shortClassName(type);
+                String clsLower = shortCls.toLowerCase(Locale.US);
+                String fullClsLower = type.toLowerCase(Locale.US);
+
+                if (containsAny(fullClsLower, BILLING_CLASS_KEYWORDS)) {
+                    result.billingTrapsBlocked++;
+                    continue;
+                }
+
+                boolean isEnemyOrBotClass = containsAny(clsLower, ENEMY_BOT_CLASS_KEYWORDS);
+                boolean isPlayerOnlyClass = !isEnemyOrBotClass && containsAny(clsLower, PLAYER_EXCLUSIVE_CLASS_KEYWORDS);
+
+                GuardInfo guard = null;
+                if (!isPlayerOnlyClass && !isEnemyOrBotClass) {
+                    guard = detectPlayerGuard(cls);
+                }
 
                 for (Method m : cls.getMethods()) {
-                    if (m.getImplementation() == null) continue;
+                    MethodImplementation impl = m.getImplementation();
+                    if (impl == null) continue;
                     String mName = m.getName();
                     if ("<init>".equals(mName) || "<clinit>".equals(mName)) continue;
 
                     String mLower = mName.toLowerCase(Locale.US);
-                    String ret = m.getReturnType();
-                    int paramCount = m.getParameterTypes().size();
-
-                    // 1. Pro / VIP / Premium / AdFree Boolean Checks
-                    if ("Z".equals(ret) && paramCount <= 1 && isProBooleanMethod(mLower)) {
-                        if (result.dexCandidates.size() < 120) {
-                            result.dexCandidates.add(new ModCandidate(
-                                    DexAdPatcher.buildMethodKey(m),
-                                    "[PRO->true] " + shortCls + "." + mName + "()",
-                                    DexAdPatcher.MOD_RETURN_TRUE,
-                                    "PRO",
-                                    true
-                            ));
-                        }
+                    if (containsAny(mLower, BILLING_METHOD_KEYWORDS)) {
+                        result.billingTrapsBlocked++;
                         continue;
                     }
 
-                    // 2. Currency Getters (getCoins / getDiamonds -> 9,999,999)
+                    String ret = m.getReturnType();
+                    int paramCount = m.getParameterTypes().size();
+
+                    // A. PLAYER-ONLY GOD MODE + AMMO / FUEL (Bot-Safe!)
+                    if (!isEnemyOrBotClass) {
+                        boolean canDirect = isPlayerOnlyClass;
+                        boolean canGuarded = !isPlayerOnlyClass && (guard != null)
+                                && canApplyGuardSafely(m, impl, guard.isField);
+
+                        if (canDirect || canGuarded) {
+                            String gSpec = canGuarded ? guard.spec : null;
+                            String godCat = canGuarded ? CAT_GOD_GUARDED : CAT_GOD_PLAYER;
+                            String tagPrefix = canGuarded ? ("[BOTSAFE " + guard.label + "] ") : "[PLAYER] ";
+
+                            if ("V".equals(ret) && paramCount <= 3 && matchesExactOrSuffix(mLower, DAMAGE_DEATH_VOID_METHODS)) {
+                                addCandidate(result, new ModCandidate(
+                                        DexAdPatcher.buildMethodKey(m),
+                                        tagPrefix + shortCls + "." + mName + "() -> NoDmg/NoDeath",
+                                        DexAdPatcher.MOD_RETURN_VOID, gSpec, godCat, false));
+                                continue;
+                            }
+                            if (paramCount == 0 && ("I".equals(ret) || "J".equals(ret) || "F".equals(ret) || "D".equals(ret))
+                                    && matchesExactOrSuffix(mLower, HEALTH_GETTER_METHODS)) {
+                                addCandidate(result, new ModCandidate(
+                                        DexAdPatcher.buildMethodKey(m),
+                                        tagPrefix + shortCls + "." + mName + "() -> MaxHP",
+                                        DexAdPatcher.MOD_MAX_HEALTH, gSpec, godCat, false));
+                                continue;
+                            }
+                            if ("Z".equals(ret) && paramCount == 0 && matchesExactOrSuffix(mLower, DEAD_BOOL_METHODS)) {
+                                addCandidate(result, new ModCandidate(
+                                        DexAdPatcher.buildMethodKey(m),
+                                        tagPrefix + shortCls + "." + mName + "() -> false",
+                                        DexAdPatcher.MOD_RETURN_FALSE, gSpec, godCat, false));
+                                continue;
+                            }
+                            if ("Z".equals(ret) && paramCount == 0 && matchesExactOrSuffix(mLower, ALIVE_GOD_BOOL_METHODS)) {
+                                addCandidate(result, new ModCandidate(
+                                        DexAdPatcher.buildMethodKey(m),
+                                        tagPrefix + shortCls + "." + mName + "() -> true",
+                                        DexAdPatcher.MOD_RETURN_TRUE, gSpec, godCat, false));
+                                continue;
+                            }
+
+                            // Unlimited Ammo / Fuel / Nitro / Energy
+                            if (paramCount == 0 && ("I".equals(ret) || "J".equals(ret) || "F".equals(ret) || "D".equals(ret))
+                                    && matchesExactOrSuffix(mLower, AMMO_FUEL_GETTER_METHODS)) {
+                                addCandidate(result, new ModCandidate(
+                                        DexAdPatcher.buildMethodKey(m),
+                                        "[AMMO/FUEL] " + shortCls + "." + mName + "() -> Max",
+                                        DexAdPatcher.MOD_MAX_HEALTH, gSpec, CAT_AMMO_FUEL, false));
+                                continue;
+                            }
+                            if ("V".equals(ret) && paramCount <= 2 && matchesExactOrSuffix(mLower, AMMO_FUEL_DRAIN_METHODS)) {
+                                addCandidate(result, new ModCandidate(
+                                        DexAdPatcher.buildMethodKey(m),
+                                        "[NO-DRAIN] " + shortCls + "." + mName + "()",
+                                        DexAdPatcher.MOD_RETURN_VOID, gSpec, CAT_AMMO_FUEL, false));
+                                continue;
+                            }
+                        }
+                    }
+
+                    // B. PRO / VIP / AD-FREE BOOLEAN UNLOCKS (Billing-Safe)
+                    if ("Z".equals(ret) && paramCount <= 1 && isExactMatch(mLower, PRO_BOOLEAN_METHODS)) {
+                        addCandidate(result, new ModCandidate(
+                                DexAdPatcher.buildMethodKey(m),
+                                "[PRO->true] " + shortCls + "." + mName + "()",
+                                DexAdPatcher.MOD_RETURN_TRUE, null, CAT_PRO, false));
+                        continue;
+                    }
+
+                    // C. UNLIMITED COINS / GEMS & FREE SHOPPING (Billing-Safe)
                     if (paramCount == 0 && ("I".equals(ret) || "J".equals(ret) || "F".equals(ret) || "D".equals(ret))) {
                         if ((mLower.startsWith("get") || mLower.equals("coins") || mLower.equals("diamonds") || mLower.equals("gems"))
-                                && containsCurrencyWord(mLower) && !mLower.contains("cost") && !mLower.contains("price")) {
-                            if (result.dexCandidates.size() < 120) {
-                                result.dexCandidates.add(new ModCandidate(
-                                        DexAdPatcher.buildMethodKey(m),
-                                        "[MAX 9.9M] " + shortCls + "." + mName + "():" + ret,
-                                        DexAdPatcher.MOD_MAX_CURRENCY,
-                                        "COINS",
-                                        true
-                                ));
-                            }
+                                && containsAny(mLower, CURRENCY_WORDS)
+                                && !mLower.contains("cost") && !mLower.contains("price") && !mLower.contains("reward")) {
+                            addCandidate(result, new ModCandidate(
+                                    DexAdPatcher.buildMethodKey(m),
+                                    "[COINS] " + shortCls + "." + mName + "():" + ret,
+                                    DexAdPatcher.MOD_MAX_CURRENCY, null, CAT_COINS, false));
                             continue;
                         }
                     }
 
-                    // 3. Free Shopping / Spend Currency Methods
-                    if (containsCurrencyWord(mLower)) {
-                        if ("Z".equals(ret) && (mLower.startsWith("hasenough") || mLower.startsWith("canafford") || mLower.startsWith("has"))) {
-                            if (result.dexCandidates.size() < 120) {
-                                result.dexCandidates.add(new ModCandidate(
-                                        DexAdPatcher.buildMethodKey(m),
-                                        "[FREE-BUY->true] " + shortCls + "." + mName + "()",
-                                        DexAdPatcher.MOD_RETURN_TRUE,
-                                        "FREE_SHOP",
-                                        false
-                                ));
-                            }
-                        } else if ("V".equals(ret) && startsWithSpendVerb(mLower)) {
-                            if (result.dexCandidates.size() < 120) {
-                                result.dexCandidates.add(new ModCandidate(
-                                        DexAdPatcher.buildMethodKey(m),
-                                        "[NO-DEDUCT] " + shortCls + "." + mName + "()",
-                                        DexAdPatcher.MOD_RETURN_VOID,
-                                        "FREE_SHOP",
-                                        false
-                                ));
-                            }
+                    if (containsAny(mLower, CURRENCY_WORDS)) {
+                        if ("Z".equals(ret) && (mLower.startsWith("hasenough") || mLower.startsWith("canafford"))) {
+                            addCandidate(result, new ModCandidate(
+                                    DexAdPatcher.buildMethodKey(m),
+                                    "[FREE-BUY] " + shortCls + "." + mName + "() -> true",
+                                    DexAdPatcher.MOD_RETURN_TRUE, null, CAT_FREE_SHOP, false));
+                        } else if ("V".equals(ret) && startsWithAny(mLower, FREE_SHOP_VERBS)) {
+                            addCandidate(result, new ModCandidate(
+                                    DexAdPatcher.buildMethodKey(m),
+                                    "[NO-DEDUCT] " + shortCls + "." + mName + "()",
+                                    DexAdPatcher.MOD_RETURN_VOID, null, CAT_FREE_SHOP, false));
                         }
                     }
                 }
@@ -226,9 +406,46 @@ public class SmartModScanner {
         } catch (Exception ignored) {}
     }
 
+    private static GuardInfo detectPlayerGuard(ClassDef cls) {
+        String type = cls.getType();
+        for (Method m : cls.getMethods()) {
+            if (AccessFlags.STATIC.isSet(m.getAccessFlags()) || AccessFlags.PRIVATE.isSet(m.getAccessFlags())) continue;
+            if (!"Z".equals(m.getReturnType()) || !m.getParameterTypes().isEmpty()) continue;
+            String ml = m.getName().toLowerCase(Locale.US);
+            if (isExactMatch(ml, POS_GUARD_METHODS)) return new GuardInfo("METHOD_POS|" + type + "|" + m.getName(), m.getName() + "()", false);
+            if (isExactMatch(ml, NEG_GUARD_METHODS)) return new GuardInfo("METHOD_NEG|" + type + "|" + m.getName(), "!" + m.getName() + "()", false);
+        }
+        for (Field f : cls.getInstanceFields()) {
+            if (!"Z".equals(f.getType())) continue;
+            String fl = f.getName().toLowerCase(Locale.US);
+            if (isExactMatch(fl, POS_GUARD_FIELDS)) return new GuardInfo("FIELD_POS|" + type + "|" + f.getName(), f.getName(), true);
+            if (isExactMatch(fl, NEG_GUARD_FIELDS)) return new GuardInfo("FIELD_NEG|" + type + "|" + f.getName(), "!" + f.getName(), true);
+        }
+        return null;
+    }
+
+    private static boolean canApplyGuardSafely(Method method, MethodImplementation impl, boolean isFieldGuard) {
+        if (AccessFlags.STATIC.isSet(method.getAccessFlags())) return false;
+        int paramRegs = 1;
+        for (CharSequence p : method.getParameterTypes()) {
+            char c = p.charAt(0);
+            paramRegs += (c == 'J' || c == 'D') ? 2 : 1;
+        }
+        int localRegs = impl.getRegisterCount() - paramRegs;
+        String ret = method.getReturnType();
+        int neededLocals = ("J".equals(ret) || "D".equals(ret)) ? 2 : 1;
+        if (localRegs < neededLocals) return false;
+        int p0 = impl.getRegisterCount() - paramRegs;
+        if (isFieldGuard && p0 > 15) return false;
+        return impl.getInstructions().iterator().hasNext();
+    }
+
+    private static void addCandidate(ScanResult result, ModCandidate c) {
+        if (result.dexCandidates.size() < 200) result.dexCandidates.add(c);
+    }
+
     private static void scanIl2cppMetadata(InputStream is, ScanResult result) {
         try {
-            // Stream-scan ASCII identifier tokens from global-metadata.dat (works on all Unity versions)
             byte[] buf = new byte[65536];
             StringBuilder token = new StringBuilder();
             int len;
@@ -242,7 +459,7 @@ public class SmartModScanner {
                     } else {
                         if (token.length() >= 7 && token.length() <= 45) {
                             String sym = token.toString();
-                            if (isInterestingIl2cppSymbol(sym) && result.il2cppSymbols.size() < 35) {
+                            if (isInterestingIl2cppSymbol(sym) && result.il2cppSymbols.size() < 80) {
                                 result.il2cppSymbols.add(sym);
                             }
                         }
@@ -256,16 +473,19 @@ public class SmartModScanner {
     private static boolean isInterestingIl2cppSymbol(String sym) {
         String l = sym.toLowerCase(Locale.US);
         if (l.startsWith("unity") || l.startsWith("system") || l.contains("admob") || l.contains("applovin")) return false;
+        if (l.contains("enemy") || l.contains("bot") || l.contains("npc")) return false;
         boolean hasVerb = l.startsWith("get") || l.startsWith("add") || l.startsWith("set")
-                || l.startsWith("spend") || l.startsWith("buy") || l.startsWith("unlock")
-                || l.startsWith("is") || l.startsWith("has");
+                || l.startsWith("take") || l.startsWith("player") || l.startsWith("spend")
+                || l.startsWith("unlock") || l.startsWith("is") || l.startsWith("has");
         if (!hasVerb) return false;
-        return l.contains("coin") || l.contains("diamond") || l.contains("gold")
-                || l.contains("gem") || l.contains("cash") || l.contains("money")
-                || l.contains("premium") || l.contains("unlockall") || l.contains("removeads");
+        return l.contains("health") || l.contains("damage") || l.contains("invincible")
+                || l.contains("godmode") || l.contains("playerdie") || l.contains("fuel")
+                || l.contains("ammo") || l.contains("speed") || l.contains("coin")
+                || l.contains("diamond") || l.contains("gold") || l.contains("gem")
+                || l.contains("premium") || l.contains("unlockall");
     }
 
-    private static boolean assetContainsPriceOrReward(InputStream is) {
+    private static boolean assetContainsModdableKeys(InputStream is) {
         try {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
@@ -278,37 +498,35 @@ public class SmartModScanner {
             String text = new String(bos.toByteArray(), StandardCharsets.UTF_8).toLowerCase(Locale.US);
             return text.contains("\"price\"") || text.contains("\"cost\"")
                     || text.contains("\"coincost\"") || text.contains("\"reward\"")
-                    || text.contains("price=\"") || text.contains("cost=\"");
+                    || text.contains("\"playerhealth\"") || text.contains("\"playerhp\"")
+                    || text.contains("\"herohealth\"") || text.contains("price=\"");
         } catch (Exception e) {
             return false;
         }
     }
 
     private static boolean isLibraryClass(String type) {
-        for (String p : SKIP_CLASS_PREFIXES) {
-            if (type.startsWith(p)) return true;
-        }
+        for (String p : SKIP_CLASS_PREFIXES) if (type.startsWith(p)) return true;
         return false;
     }
 
-    private static boolean isProBooleanMethod(String lower) {
-        for (String p : PRO_BOOLEAN_METHODS) {
-            if (lower.equals(p)) return true;
-        }
+    private static boolean isExactMatch(String val, String[] list) {
+        for (String s : list) if (val.equals(s)) return true;
         return false;
     }
 
-    private static boolean containsCurrencyWord(String lower) {
-        for (String w : CURRENCY_WORDS) {
-            if (lower.contains(w)) return true;
-        }
+    private static boolean matchesExactOrSuffix(String val, String[] list) {
+        for (String s : list) if (val.equals(s) || val.endsWith(s)) return true;
         return false;
     }
 
-    private static boolean startsWithSpendVerb(String lower) {
-        for (String v : FREE_SHOP_VERBS) {
-            if (lower.startsWith(v)) return true;
-        }
+    private static boolean containsAny(String val, String[] list) {
+        for (String s : list) if (val.contains(s)) return true;
+        return false;
+    }
+
+    private static boolean startsWithAny(String val, String[] list) {
+        for (String s : list) if (val.startsWith(s)) return true;
         return false;
     }
 

@@ -89,6 +89,17 @@
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDumpInspector"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:text="Save"
+            android:textSize="11sp"
+            android:textColor="@color/accent_emerald"
+            app:icon="@drawable/ic_export"
+            app:iconSize="14dp"
+            app:iconTint="@color/accent_emerald" />
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCopyInspector"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"

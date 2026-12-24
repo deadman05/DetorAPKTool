@@ -35,11 +35,6 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.InputStream;
 
-/**
- * Customizes the bundled assets/sigkill_hook.dex template for any target APK:
- *  - Embeds original package name & Base64 certificate bytes
- *  - Rewrites SigKillApp's superclass & super-calls to chain into the target's original Application class
- */
 public class SigKillInjector {
 
     public static final String PROXY_APP_CLASS = "com.detorlab.sigkill.SigKillApp";
@@ -51,10 +46,12 @@ public class SigKillInjector {
             String targetPkgName,
             String origSigBase64,
             String origAppClassName,
+            String customToastMsg,
             File outDexFile
     ) throws Exception {
         final String safePkg = targetPkgName != null ? targetPkgName : "";
         final String safeSig = origSigBase64 != null ? origSigBase64 : "";
+        final String safeToast = customToastMsg != null ? customToastMsg.trim() : "";
         final String customSuperDesc = toDescriptorIfCustom(origAppClassName);
 
         DexBackedDexFile templateDex;
@@ -71,10 +68,7 @@ public class SigKillInjector {
                         ClassDef base = super.rewrite(classDef);
                         if (customSuperDesc != null && PROXY_APP_DESCRIPTOR.equals(base.getType())) {
                             return new RewrittenClassDef(classDef) {
-                                @Override
-                                public String getSuperclass() {
-                                    return customSuperDesc;
-                                }
+                                @Override public String getSuperclass() { return customSuperDesc; }
                             };
                         }
                         return base;
@@ -90,11 +84,7 @@ public class SigKillInjector {
                         MethodReference base = super.rewrite(ref);
                         if (customSuperDesc != null && ANDROID_APP_DESCRIPTOR.equals(base.getDefiningClass())) {
                             return new ImmutableMethodReference(
-                                    customSuperDesc,
-                                    base.getName(),
-                                    base.getParameterTypes(),
-                                    base.getReturnType()
-                            );
+                                    customSuperDesc, base.getName(), base.getParameterTypes(), base.getReturnType());
                         }
                         return base;
                     }
@@ -110,7 +100,7 @@ public class SigKillInjector {
                             Reference ref = ((ReferenceInstruction) instruction).getReference();
                             if (ref instanceof StringReference) {
                                 String s = ((StringReference) ref).getString();
-                                String rep = replacePlaceholder(s, safePkg, safeSig);
+                                String rep = replacePlaceholder(s, safePkg, safeSig, safeToast);
                                 if (rep != null) {
                                     if (instruction instanceof Instruction21c) {
                                         Instruction21c i21 = (Instruction21c) instruction;
@@ -138,10 +128,8 @@ public class SigKillInjector {
                     public EncodedValue rewrite(EncodedValue value) {
                         if (value instanceof StringEncodedValue) {
                             String s = ((StringEncodedValue) value).getValue();
-                            String rep = replacePlaceholder(s, safePkg, safeSig);
-                            if (rep != null) {
-                                return new ImmutableStringEncodedValue(rep);
-                            }
+                            String rep = replacePlaceholder(s, safePkg, safeSig, safeToast);
+                            if (rep != null) return new ImmutableStringEncodedValue(rep);
                         }
                         return super.rewrite(value);
                     }
@@ -161,9 +149,10 @@ public class SigKillInjector {
         return "L" + c.replace('.', '/') + ";";
     }
 
-    private static String replacePlaceholder(String s, String pkg, String sigB64) {
+    private static String replacePlaceholder(String s, String pkg, String sigB64, String toast) {
         if ("__DETOR_PKG_NAME__".equals(s)) return pkg;
         if ("__DETOR_ORIG_SIG_B64__".equals(s)) return sigB64;
+        if ("__DETOR_TOAST_MSG__".equals(s)) return toast;
         return null;
     }
 }

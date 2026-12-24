@@ -4,6 +4,17 @@ import org.jf.dexlib2.AccessFlags;
 import org.jf.dexlib2.DexFileFactory;
 import org.jf.dexlib2.Opcode;
 import org.jf.dexlib2.Opcodes;
+import org.jf.dexlib2.builder.BuilderInstruction;
+import org.jf.dexlib2.builder.Label;
+import org.jf.dexlib2.builder.MutableMethodImplementation;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction10x;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction11n;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction11x;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21t;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction22c;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction31i;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction3rc;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction51l;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.DexFile;
@@ -31,6 +42,8 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31c;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31i;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction51l;
+import org.jf.dexlib2.immutable.reference.ImmutableFieldReference;
+import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference;
 import org.jf.dexlib2.immutable.value.ImmutableStringEncodedValue;
 import org.jf.dexlib2.rewriter.ClassDefRewriter;
@@ -61,7 +74,9 @@ import java.util.regex.Pattern;
 public class DexAdPatcher {
 
     public static final String MOD_MAX_CURRENCY = "MAX_CURRENCY";
+    public static final String MOD_MAX_HEALTH = "MAX_HEALTH";
     public static final String MOD_RETURN_TRUE = "RETURN_TRUE";
+    public static final String MOD_RETURN_FALSE = "RETURN_FALSE";
     public static final String MOD_RETURN_VOID = "RETURN_VOID";
 
     public static class PatchOptions {
@@ -72,15 +87,23 @@ public class DexAdPatcher {
         public boolean disableManifestAds = true;
         public boolean removeTelegramPopups = true;
         public boolean bypassSslPinning = false;
+        public boolean bypassRootCheck = false;
+        public boolean disableForceUpdate = false;
         public boolean stripUnusedAbis = false;
         public boolean bypassFlagSecure = false;
         public boolean forceAllowBackup = false;
         public boolean forceDebuggable = false;
         public boolean alignAndSign = true;
 
-        // v3.0 Smart Modder & Quick Editor fields
+        // v4.0 Ultra Custom Values & Brand Toast
+        public int customCoinValue = 9999999;
+        public int customHealthValue = 999999;
+        public String customToastMsg = null;
+
+        // Smart Modder & Quick Editor fields
         public boolean zeroAssetPrices = false;
         public boolean boostAssetRewards = false;
+        public boolean boostPlayerAssetHealth = false;
         public String newAppName = null;
         public String newPackageName = null;
         public String newVersionName = null;
@@ -89,13 +112,15 @@ public class DexAdPatcher {
         public final Set<String> removePermissions = new HashSet<>();
         public final Map<String, String> customStringReplacements = new LinkedHashMap<>();
         public final Map<String, String> customMethodMods = new HashMap<>();
+        public final Map<String, String> customMethodGuards = new HashMap<>();
 
         // Internal
         public String unfinalClassDescriptor = null;
 
         public boolean anyDexPatchEnabled() {
             return stubAdSdks || neutralizeAdUrls || removeTelegramPopups
-                    || bypassSslPinning || bypassFlagSecure
+                    || bypassSslPinning || bypassRootCheck || disableForceUpdate
+                    || bypassFlagSecure
                     || !customStringReplacements.isEmpty()
                     || !customMethodMods.isEmpty()
                     || (unfinalClassDescriptor != null);
@@ -108,7 +133,10 @@ public class DexAdPatcher {
         public int neutralizedStrings = 0;
         public int flagSecureBypassed = 0;
         public int sslPinningBypassed = 0;
+        public int rootChecksBypassed = 0;
+        public int updateChecksDisabled = 0;
         public int customMethodsPatched = 0;
+        public int guardedGodModePatched = 0;
         public int customStringsReplaced = 0;
         public boolean unfinaledAppClass = false;
         public boolean modified = false;
@@ -118,46 +146,17 @@ public class DexAdPatcher {
             Pattern.compile("ca-app-pub-\\d{10,20}/\\d{6,15}");
 
     private static final String[] AD_CLASS_PREFIXES = {
-        "Lcom/google/android/gms/ads/",
-        "Lcom/google/unity/ads/",
-        "Lcom/google/ads/",
-        "Lcom/unity3d/services/",
-        "Lcom/unity3d/ads/",
-        "Lcom/unity3d/mediation/",
-        "Lcom/applovin/",
-        "Lcom/facebook/ads/",
-        "Lcom/ironsource/",
-        "Lcom/startapp/sdk/ads/",
-        "Lcom/bytedance/sdk/openadsdk/",
-        "Lcom/pgl/ssdk/",
-        "Lcom/vungle/",
-        "Lcom/chartboost/",
-        "Lcom/inmobi/",
-        "Lcom/mbridge/msdk/",
-        "Lcom/tapjoy/",
-        "Lcom/yandex/mobile/ads/",
-        "Lcom/adcolony/",
-        "Lcom/huawei/hms/ads/",
-        "Lcom/cleversolutions/",
-        "Lcom/cas/",
-        "Lcom/appodeal/",
-        "Lsg/bigo/ads/",
-        "Lcom/fyber/",
-        "Lcom/digitalturbine/",
-        "Lio/bidmachine/",
-        "Lcom/moloco/sdk/",
-        "Lcom/anythink/",
-        "Lcom/tradplus/",
-        "Lcom/amazon/device/ads/",
-        "Lcom/amazon/aps/ads/",
-        "Lcom/smaato/sdk/",
-        "Lcom/ogury/",
-        "Lcom/my/target/",
-        "Lcom/criteo/publisher/",
-        "Lnet/pubnative/",
-        "Lcom/wortise/ads/",
-        "Lcom/kidoz/",
-        "Lcom/pollfish/"
+        "Lcom/google/android/gms/ads/", "Lcom/google/unity/ads/", "Lcom/google/ads/",
+        "Lcom/unity3d/services/", "Lcom/unity3d/ads/", "Lcom/unity3d/mediation/",
+        "Lcom/applovin/", "Lcom/facebook/ads/", "Lcom/ironsource/", "Lcom/startapp/sdk/ads/",
+        "Lcom/bytedance/sdk/openadsdk/", "Lcom/pgl/ssdk/", "Lcom/vungle/", "Lcom/chartboost/",
+        "Lcom/inmobi/", "Lcom/mbridge/msdk/", "Lcom/tapjoy/", "Lcom/yandex/mobile/ads/",
+        "Lcom/adcolony/", "Lcom/huawei/hms/ads/", "Lcom/cleversolutions/", "Lcom/cas/",
+        "Lcom/appodeal/", "Lsg/bigo/ads/", "Lcom/fyber/", "Lcom/digitalturbine/",
+        "Lio/bidmachine/", "Lcom/moloco/sdk/", "Lcom/anythink/", "Lcom/tradplus/",
+        "Lcom/amazon/device/ads/", "Lcom/amazon/aps/ads/", "Lcom/smaato/sdk/",
+        "Lcom/ogury/", "Lcom/my/target/", "Lcom/criteo/publisher/", "Lnet/pubnative/",
+        "Lcom/wortise/ads/", "Lcom/kidoz/", "Lcom/pollfish/"
     };
 
     private static final Set<String> EXACT_AD_METHODS = new HashSet<>(Arrays.asList(
@@ -182,51 +181,35 @@ public class DexAdPatcher {
         "pause", "onPause", "resume", "onResume", "equals", "hashCode", "toString"
     ));
 
+    private static final Set<String> ROOT_EMU_BOOL_METHODS = new HashSet<>(Arrays.asList(
+        "isrooted", "isdevicerooted", "checkroot", "isrootavailable", "checksuexists",
+        "issuavailable", "isemulator", "isrunningonemulator", "isfridadetected",
+        "isxposedpresent", "isxposedinstalled", "ismagiskpresent", "isjailbroken",
+        "isrootedwithoutbusyboxcheck", "isrootedwithbusyboxcheck", "detectrootmanagementapps",
+        "detectpotentiallydangerousapps", "detecttestkeys", "checkforbinary",
+        "checkforbusyboxbinary", "checkforsubinary", "checkrootmethod1", "checkrootmethod2", "checkrootmethod3"
+    ));
+
+    private static final Set<String> FORCE_UPDATE_BOOL_METHODS = new HashSet<>(Arrays.asList(
+        "isupdaterequired", "isforceupdate", "isforcedupdate", "needsupdate",
+        "hasmandatoryupdate", "shouldforceupdate", "isappoutdated", "ismandatoryupdate"
+    ));
+
+    private static final Set<String> FORCE_UPDATE_VOID_METHODS = new HashSet<>(Arrays.asList(
+        "showforceupdatedialog", "showupdatedialog", "promptupdate", "forceupdate"
+    ));
+
     private static final String[] AD_HOST_KEYWORDS = {
-        "doubleclick.net",
-        "googlesyndication.com",
-        "adservice.google",
-        "googleadservices.com",
-        "admob.com",
-        "unityads.unity3d.com",
-        "config.unityads",
-        "auction.unityads",
-        "applovin.com",
-        "applvn.com",
-        "ironsrc.com",
-        "supersonicads.com",
-        "startappservice.com",
-        "vungle.com",
-        "liftoff.io",
-        "inmobi.com",
-        "chartboost.com",
-        "adcolony.com",
-        "pangolin-sdk",
-        "pangle.io",
-        "byteoversea.com",
-        "rayjump.com",
-        "mbridge.com",
-        "bigossp.com",
-        "bigo.sg",
-        "fyber.com",
-        "inner-active.mobi",
-        "bidmachine.io",
-        "moloco.com",
-        "appodeal.com",
-        "cleversolutions.com",
-        "anythinktech.com",
-        "tradplusad.com",
-        "smaato.net",
-        "ogury.io",
-        "an.facebook.com",
-        "graph.facebook.com/network_ads",
-        "ads.mopub.com",
-        "ads.yandex.ru",
-        "ad.mail.ru",
-        "app-measurement.com",
-        "flurry.com",
-        "appsflyer.com",
-        "adjust.com"
+        "doubleclick.net", "googlesyndication.com", "adservice.google", "googleadservices.com",
+        "admob.com", "unityads.unity3d.com", "config.unityads", "auction.unityads",
+        "applovin.com", "applvn.com", "ironsrc.com", "supersonicads.com", "startappservice.com",
+        "vungle.com", "liftoff.io", "inmobi.com", "chartboost.com", "adcolony.com",
+        "pangolin-sdk", "pangle.io", "byteoversea.com", "rayjump.com", "mbridge.com",
+        "bigossp.com", "bigo.sg", "fyber.com", "inner-active.mobi", "bidmachine.io",
+        "moloco.com", "appodeal.com", "cleversolutions.com", "anythinktech.com",
+        "tradplusad.com", "smaato.net", "ogury.io", "an.facebook.com",
+        "graph.facebook.com/network_ads", "ads.mopub.com", "ads.yandex.ru",
+        "ad.mail.ru", "app-measurement.com", "flurry.com", "appsflyer.com", "adjust.com"
     };
 
     public static String buildMethodKey(Method method) {
@@ -279,7 +262,7 @@ public class DexAdPatcher {
                         MethodImplementation origImpl = method.getImplementation();
                         if (origImpl == null) return super.rewrite(method);
 
-                        // 1. Un-final / open target Application hooks for SigKillApp
+                        // 1. Un-final target Application for SigKillApp
                         if (options.unfinalClassDescriptor != null
                                 && options.unfinalClassDescriptor.equals(method.getDefiningClass())) {
                             String mn = method.getName();
@@ -299,23 +282,56 @@ public class DexAdPatcher {
                             }
                         }
 
-                        // 2. User-selected Currency / Free-Shop / Pro-VIP Method Mods
+                        // 2. User/1-Click Selected God Mode, Ammo/Fuel, Coins & Pro Mods
                         if (!options.customMethodMods.isEmpty()) {
                             String key = buildMethodKey(method);
                             String action = options.customMethodMods.get(key);
                             if (action != null) {
-                                MethodImplementation modImpl = buildCustomModStub(method, action);
-                                if (modImpl != null) {
-                                    stats.customMethodsPatched++;
-                                    stats.modified = true;
-                                    return cloneWithImpl(method, modImpl);
+                                String guardSpec = options.customMethodGuards.get(key);
+                                MethodImplementation modImpl;
+                                if (guardSpec != null && !guardSpec.isEmpty()) {
+                                    Method base = super.rewrite(method);
+                                    modImpl = buildGuardedModImplementation(base, base.getImplementation(), action, guardSpec, options);
+                                    if (modImpl != null) {
+                                        stats.guardedGodModePatched++;
+                                        stats.customMethodsPatched++;
+                                        stats.modified = true;
+                                        return cloneWithImpl(base, modImpl);
+                                    }
+                                } else {
+                                    modImpl = buildCustomModStub(method, action, options);
+                                    if (modImpl != null) {
+                                        stats.customMethodsPatched++;
+                                        stats.modified = true;
+                                        return cloneWithImpl(method, modImpl);
+                                    }
                                 }
                             }
                         }
 
-                        // 3. SSL Pinning Bypass (OkHttp CertificatePinner + TrustManager + HostnameVerifier)
+                        // 3. Anti-Root / Anti-Emulator / Anti-Frida Bypass
+                        if (options.bypassRootCheck && shouldBypassRootCheck(method)) {
+                            MethodImplementation stub = buildCustomModStub(method, MOD_RETURN_FALSE, options);
+                            if (stub != null) {
+                                stats.rootChecksBypassed++;
+                                stats.modified = true;
+                                return cloneWithImpl(method, stub);
+                            }
+                        }
+
+                        // 4. Disable Force Update / Version Lock
+                        if (options.disableForceUpdate) {
+                            MethodImplementation updStub = maybeBuildUpdateBypassStub(method, options);
+                            if (updStub != null) {
+                                stats.updateChecksDisabled++;
+                                stats.modified = true;
+                                return cloneWithImpl(method, updStub);
+                            }
+                        }
+
+                        // 5. SSL Pinning Bypass
                         if (options.bypassSslPinning) {
-                            MethodImplementation sslStub = maybeBuildSslBypassStub(method);
+                            MethodImplementation sslStub = maybeBuildSslBypassStub(method, options);
                             if (sslStub != null) {
                                 stats.sslPinningBypassed++;
                                 stats.modified = true;
@@ -325,7 +341,6 @@ public class DexAdPatcher {
 
                         String mName = method.getName();
                         if (!SAFE_SKIP_METHODS.contains(mName)) {
-                            // 4. Ad SDK Stubbing
                             if (options.stubAdSdks && shouldStubAdMethod(method)) {
                                 MethodImplementation stub = buildSafeStub(method);
                                 if (stub != null) {
@@ -335,7 +350,6 @@ public class DexAdPatcher {
                                 }
                             }
 
-                            // 5. Telegram Popup Remover
                             if (options.removeTelegramPopups && isTelegramPopupMethod(method, origImpl)) {
                                 MethodImplementation stub = buildSafeStub(method);
                                 if (stub != null) {
@@ -348,7 +362,6 @@ public class DexAdPatcher {
 
                         Method rewritten = super.rewrite(method);
 
-                        // 6. FLAG_SECURE Screenshot Bypass
                         if (options.bypassFlagSecure && rewritten.getImplementation() != null) {
                             MethodImplementation patchedSecure = maybeStripFlagSecure(rewritten.getImplementation(), stats);
                             if (patchedSecure != null) {
@@ -421,6 +434,111 @@ public class DexAdPatcher {
         return stats;
     }
 
+    private static boolean shouldBypassRootCheck(Method method) {
+        if (!"Z".equals(method.getReturnType())) return false;
+        String cls = method.getDefiningClass();
+        if (cls.startsWith("Landroid/") || cls.startsWith("Landroidx/")) return false;
+        String mLower = method.getName().toLowerCase(Locale.US);
+        if (cls.startsWith("Lcom/scottyab/rootbeer/")) return ROOT_EMU_BOOL_METHODS.contains(mLower);
+        return ROOT_EMU_BOOL_METHODS.contains(mLower);
+    }
+
+    private static MethodImplementation maybeBuildUpdateBypassStub(Method method, PatchOptions options) {
+        String cls = method.getDefiningClass();
+        if (cls.startsWith("Landroid/") || cls.startsWith("Landroidx/")) return null;
+        String mLower = method.getName().toLowerCase(Locale.US);
+        if ("Z".equals(method.getReturnType()) && FORCE_UPDATE_BOOL_METHODS.contains(mLower)) {
+            return buildCustomModStub(method, MOD_RETURN_FALSE, options);
+        }
+        if ("V".equals(method.getReturnType()) && FORCE_UPDATE_VOID_METHODS.contains(mLower)) {
+            return buildCustomModStub(method, MOD_RETURN_VOID, options);
+        }
+        return null;
+    }
+
+    private static MethodImplementation buildGuardedModImplementation(
+            Method method, MethodImplementation origImpl, String action, String guardSpec, PatchOptions options
+    ) {
+        if (origImpl == null || AccessFlags.STATIC.isSet(method.getAccessFlags())) return null;
+        String[] parts = guardSpec.split("\\|");
+        if (parts.length != 3) return null;
+
+        String kind = parts[0];
+        String guardCls = parts[1];
+        String guardName = parts[2];
+
+        int paramRegs = 1;
+        for (CharSequence p : method.getParameterTypes()) {
+            char c = p.charAt(0);
+            paramRegs += (c == 'J' || c == 'D') ? 2 : 1;
+        }
+        int regCount = origImpl.getRegisterCount();
+        int localRegs = regCount - paramRegs;
+        int p0 = regCount - paramRegs;
+        String ret = method.getReturnType();
+        int neededLocals = ("J".equals(ret) || "D".equals(ret)) ? 2 : 1;
+        if (localRegs < neededLocals) return null;
+
+        boolean isField = kind.startsWith("FIELD_");
+        boolean isPositive = kind.endsWith("_POS");
+        if (isField && p0 > 15) return null;
+
+        int hpVal = Math.max(1000, options.customHealthValue);
+
+        try {
+            MutableMethodImplementation mutable = new MutableMethodImplementation(origImpl);
+            Label continueLabel = mutable.newLabelForIndex(0);
+            List<BuilderInstruction> prefix = new ArrayList<>();
+
+            if (isField) {
+                prefix.add(new BuilderInstruction22c(
+                        Opcode.IGET_BOOLEAN, 0, p0,
+                        new ImmutableFieldReference(guardCls, guardName, "Z")));
+            } else {
+                prefix.add(new BuilderInstruction3rc(
+                        Opcode.INVOKE_VIRTUAL_RANGE, p0, 1,
+                        new ImmutableMethodReference(guardCls, guardName, Collections.emptyList(), "Z")));
+                prefix.add(new BuilderInstruction11x(Opcode.MOVE_RESULT, 0));
+            }
+
+            prefix.add(new BuilderInstruction21t(
+                    isPositive ? Opcode.IF_EQZ : Opcode.IF_NEZ, 0, continueLabel));
+
+            if (MOD_RETURN_VOID.equals(action) && "V".equals(ret)) {
+                prefix.add(new BuilderInstruction10x(Opcode.RETURN_VOID));
+            } else if (MOD_RETURN_FALSE.equals(action) && "Z".equals(ret)) {
+                prefix.add(new BuilderInstruction11n(Opcode.CONST_4, 0, 0));
+                prefix.add(new BuilderInstruction11x(Opcode.RETURN, 0));
+            } else if (MOD_RETURN_TRUE.equals(action) && "Z".equals(ret)) {
+                prefix.add(new BuilderInstruction11n(Opcode.CONST_4, 0, 1));
+                prefix.add(new BuilderInstruction11x(Opcode.RETURN, 0));
+            } else if (MOD_MAX_HEALTH.equals(action)) {
+                if ("I".equals(ret)) {
+                    prefix.add(new BuilderInstruction31i(Opcode.CONST, 0, hpVal));
+                    prefix.add(new BuilderInstruction11x(Opcode.RETURN, 0));
+                } else if ("F".equals(ret)) {
+                    prefix.add(new BuilderInstruction31i(Opcode.CONST, 0, Float.floatToIntBits((float) hpVal)));
+                    prefix.add(new BuilderInstruction11x(Opcode.RETURN, 0));
+                } else if ("J".equals(ret)) {
+                    prefix.add(new BuilderInstruction31i(Opcode.CONST_WIDE_32, 0, hpVal));
+                    prefix.add(new BuilderInstruction11x(Opcode.RETURN_WIDE, 0));
+                } else if ("D".equals(ret)) {
+                    prefix.add(new BuilderInstruction51l(Opcode.CONST_WIDE, 0, Double.doubleToLongBits((double) hpVal)));
+                    prefix.add(new BuilderInstruction11x(Opcode.RETURN_WIDE, 0));
+                } else {
+                    return null;
+                }
+            } else {
+                return null;
+            }
+
+            for (int i = 0; i < prefix.size(); i++) mutable.addInstruction(i, prefix.get(i));
+            return ImmutableMethodImplementation.of(mutable);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static Method cloneWithImpl(Method m, MethodImplementation impl) {
         return cloneWithImplAndFlags(m, m.getAccessFlags(), impl);
     }
@@ -431,32 +549,29 @@ public class DexAdPatcher {
                 flags, m.getAnnotations(), m.getHiddenApiRestrictions(), impl);
     }
 
-    private static MethodImplementation maybeBuildSslBypassStub(Method method) {
+    private static MethodImplementation maybeBuildSslBypassStub(Method method, PatchOptions options) {
         String cls = method.getDefiningClass();
         String name = method.getName();
         String ret = method.getReturnType();
 
-        // OkHttp3 CertificatePinner.check / check$okhttp
         if (cls.contains("CertificatePinner") && (name.equals("check") || name.startsWith("check$")) && "V".equals(ret)) {
-            return buildCustomModStub(method, MOD_RETURN_VOID);
+            return buildCustomModStub(method, MOD_RETURN_VOID, options);
         }
-        // Custom X509TrustManager checkServerTrusted / checkClientTrusted
         if (("checkServerTrusted".equals(name) || "checkClientTrusted".equals(name))
                 && "V".equals(ret) && !cls.startsWith("Landroid/")) {
-            return buildCustomModStub(method, MOD_RETURN_VOID);
+            return buildCustomModStub(method, MOD_RETURN_VOID, options);
         }
-        // HostnameVerifier.verify(String, SSLSession) -> return true
         if ("verify".equals(name) && "Z".equals(ret) && method.getParameterTypes().size() == 2) {
             CharSequence p0 = method.getParameterTypes().get(0);
             CharSequence p1 = method.getParameterTypes().get(1);
             if ("Ljava/lang/String;".contentEquals(p0) && p1.toString().contains("SSLSession")) {
-                return buildCustomModStub(method, MOD_RETURN_TRUE);
+                return buildCustomModStub(method, MOD_RETURN_TRUE, options);
             }
         }
         return null;
     }
 
-    private static MethodImplementation buildCustomModStub(Method method, String action) {
+    private static MethodImplementation buildCustomModStub(Method method, String action, PatchOptions options) {
         int paramRegs = AccessFlags.STATIC.isSet(method.getAccessFlags()) ? 0 : 1;
         for (CharSequence p : method.getParameterTypes()) {
             char c = p.charAt(0);
@@ -471,18 +586,24 @@ public class DexAdPatcher {
         } else if (MOD_RETURN_TRUE.equals(action) && "Z".equals(ret)) {
             insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 1));
             insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
-        } else if (MOD_MAX_CURRENCY.equals(action)) {
+        } else if (MOD_RETURN_FALSE.equals(action) && "Z".equals(ret)) {
+            insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
+            insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+        } else if (MOD_MAX_CURRENCY.equals(action) || MOD_MAX_HEALTH.equals(action)) {
+            int val = MOD_MAX_HEALTH.equals(action)
+                    ? Math.max(1000, options.customHealthValue)
+                    : Math.max(1000, options.customCoinValue);
             if ("I".equals(ret)) {
-                insns.add(new ImmutableInstruction31i(Opcode.CONST, 0, 9999999));
+                insns.add(new ImmutableInstruction31i(Opcode.CONST, 0, val));
                 insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
             } else if ("J".equals(ret)) {
-                insns.add(new ImmutableInstruction31i(Opcode.CONST_WIDE_32, 0, 9999999));
+                insns.add(new ImmutableInstruction31i(Opcode.CONST_WIDE_32, 0, val));
                 insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
             } else if ("F".equals(ret)) {
-                insns.add(new ImmutableInstruction31i(Opcode.CONST, 0, Float.floatToIntBits(9999999.0f)));
+                insns.add(new ImmutableInstruction31i(Opcode.CONST, 0, Float.floatToIntBits((float) val)));
                 insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
             } else if ("D".equals(ret)) {
-                insns.add(new ImmutableInstruction51l(Opcode.CONST_WIDE, 0, Double.doubleToLongBits(9999999.0)));
+                insns.add(new ImmutableInstruction51l(Opcode.CONST_WIDE, 0, Double.doubleToLongBits((double) val)));
                 insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
             } else {
                 return null;
@@ -543,30 +664,23 @@ public class DexAdPatcher {
     private static boolean shouldStubAdMethod(Method method) {
         String ret = method.getReturnType();
         if (!"V".equals(ret) && !"Z".equals(ret)) return false;
-
         String cls = method.getDefiningClass();
         boolean isAdClass = false;
         for (String prefix : AD_CLASS_PREFIXES) {
             if (cls.startsWith(prefix)) { isAdClass = true; break; }
         }
         if (!isAdClass) return false;
-
         String name = method.getName();
         if (EXACT_AD_METHODS.contains(name)) return true;
-
         String lower = name.toLowerCase(Locale.US);
-        for (String kw : AD_METHOD_SUBSTRINGS) {
-            if (lower.contains(kw)) return true;
-        }
+        for (String kw : AD_METHOD_SUBSTRINGS) if (lower.contains(kw)) return true;
         return false;
     }
 
     private static boolean isTelegramPopupMethod(Method method, MethodImplementation impl) {
         String cls = method.getDefiningClass();
         if (cls.startsWith("Landroidx/") || cls.startsWith("Landroid/")
-                || cls.startsWith("Lorg/telegram/") || cls.startsWith("Lkotlin/")) {
-            return false;
-        }
+                || cls.startsWith("Lorg/telegram/") || cls.startsWith("Lkotlin/")) return false;
         if (!"V".equals(method.getReturnType())) return false;
 
         boolean hasTelegramLink = false;
@@ -580,16 +694,12 @@ public class DexAdPatcher {
                 if (ref instanceof StringReference) {
                     String s = ((StringReference) ref).getString().toLowerCase(Locale.US);
                     if (s.contains("t.me/") || s.contains("telegram.me/")
-                            || s.contains("telegram.dog/") || s.startsWith("tg://")) {
-                        hasTelegramLink = true;
-                    }
+                            || s.contains("telegram.dog/") || s.startsWith("tg://")) hasTelegramLink = true;
                 } else if (ref instanceof MethodReference) {
                     String defCls = ((MethodReference) ref).getDefiningClass();
                     String mName = ((MethodReference) ref).getName();
                     if (defCls.contains("AlertDialog") || defCls.contains("Dialog")
-                            || defCls.contains("Toast") || "startActivity".equals(mName)) {
-                        hasDialogOrIntent = true;
-                    }
+                            || defCls.contains("Toast") || "startActivity".equals(mName)) hasDialogOrIntent = true;
                 }
             }
         }
@@ -601,7 +711,6 @@ public class DexAdPatcher {
         String current = s;
         boolean customChanged = false;
 
-        // 1. User custom Find & Replace rules
         if (!options.customStringReplacements.isEmpty()) {
             for (Map.Entry<String, String> rule : options.customStringReplacements.entrySet()) {
                 String find = rule.getKey();
@@ -637,9 +746,7 @@ public class DexAdPatcher {
                 for (String host : AD_HOST_KEYWORDS) {
                     if (lower.contains(host)) {
                         stats.neutralizedStrings++;
-                        if (lower.startsWith("http://") || lower.startsWith("https://")) {
-                            return "https://127.0.0.1";
-                        }
+                        if (lower.startsWith("http://") || lower.startsWith("https://")) return "https://127.0.0.1";
                         return "127.0.0.1";
                     }
                 }
@@ -655,7 +762,6 @@ public class DexAdPatcher {
             paramRegs += (c == 'J' || c == 'D') ? 2 : 1;
         }
         int regCount = paramRegs + 2;
-
         String ret = method.getReturnType();
         List<Instruction> insns = new ArrayList<>();
         if ("V".equals(ret)) {
@@ -666,7 +772,6 @@ public class DexAdPatcher {
         } else {
             return null;
         }
-        return new ImmutableMethodImplementation(
-                regCount, insns, Collections.emptyList(), Collections.emptyList());
+        return new ImmutableMethodImplementation(regCount, insns, Collections.emptyList(), Collections.emptyList());
     }
 }

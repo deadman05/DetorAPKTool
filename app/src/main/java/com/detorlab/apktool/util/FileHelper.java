@@ -153,4 +153,45 @@ public class FileHelper {
         if (mb < 1024) return String.format(Locale.US, "%.2f MB", mb);
         return String.format(Locale.US, "%.2f GB", mb / 1024.0);
     }
+
+    public static String saveTextToDownloads(Context context, String textContent, String outFileName, String subFolder) throws IOException {
+        File tmp = new File(context.getCacheDir(), "export_" + System.currentTimeMillis() + ".txt");
+        try (OutputStream os = new FileOutputStream(tmp)) {
+            os.write(textContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        try {
+            String cleanName = outFileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver resolver = context.getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, cleanName);
+                values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DetorAPKTool/" + subFolder);
+                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException("MediaStore insert failed");
+                try (InputStream is = new FileInputStream(tmp);
+                     OutputStream os = resolver.openOutputStream(uri)) {
+                    if (os == null) throw new IOException("Cannot write text file");
+                    byte[] buf = new byte[16384];
+                    int len;
+                    while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
+                }
+                return "Downloads/DetorAPKTool/" + subFolder + "/" + cleanName;
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "DetorAPKTool/" + subFolder);
+                if (!dir.exists()) dir.mkdirs();
+                File dest = new File(dir, cleanName);
+                try (InputStream is = new FileInputStream(tmp);
+                     OutputStream os = new FileOutputStream(dest)) {
+                    byte[] buf = new byte[16384];
+                    int len;
+                    while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
+                }
+                return dest.getAbsolutePath();
+            }
+        } finally {
+            tmp.delete();
+        }
+    }
+
 }

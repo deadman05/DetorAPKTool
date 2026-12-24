@@ -185,7 +185,10 @@ public class ApkRepackerSigner {
             int totalNeutralizedStrings = 0;
             int totalFlagSecure = 0;
             int totalSslBypass = 0;
+            int totalRootBypass = 0;
+            int totalUpdateBypass = 0;
             int totalCustomMethods = 0;
+            int totalGuardedGodMode = 0;
             int totalCustomStrings = 0;
             int[] totalAssetEdits = new int[]{0};
             int iconsReplaced = 0;
@@ -256,14 +259,18 @@ public class ApkRepackerSigner {
                                     totalNeutralizedStrings += st.neutralizedStrings;
                                     totalFlagSecure += st.flagSecureBypassed;
                                     totalSslBypass += st.sslPinningBypassed;
+                                    totalRootBypass += st.rootChecksBypassed;
+                                    totalUpdateBypass += st.updateChecksDisabled;
                                     totalCustomMethods += st.customMethodsPatched;
+                                    totalGuardedGodMode += st.guardedGodModePatched;
                                     totalCustomStrings += st.customStringsReplaced;
 
                                     File useDex = (st.modified && patchedDex.exists()) ? patchedDex : rawDex;
                                     if (st.modified) {
                                         log.onLog("      Patched " + targetName + ": ads=" + st.stubbedAdMethods
                                                 + ", urls=" + st.neutralizedStrings
-                                                + (st.customMethodsPatched > 0 ? ", coin/pro=" + st.customMethodsPatched : "")
+                                                + (st.customMethodsPatched > 0 ? ", mods=" + st.customMethodsPatched : "")
+                                                + (st.guardedGodModePatched > 0 ? " (botSafeGuard=" + st.guardedGodModePatched + ")" : "")
                                                 + (st.customStringsReplaced > 0 ? ", strRep=" + st.customStringsReplaced : "")
                                                 + (st.sslPinningBypassed > 0 ? ", ssl=" + st.sslPinningBypassed : ""));
                                     }
@@ -291,11 +298,11 @@ public class ApkRepackerSigner {
                             }
 
                             // Asset JSON/XML Price & Reward Modder
-                            if ((options.zeroAssetPrices || options.boostAssetRewards)
+                            if ((options.zeroAssetPrices || options.boostAssetRewards || options.boostPlayerAssetHealth)
                                     && AssetPricePatcher.isEligibleAsset(targetName, entry.getSize())) {
                                 byte[] rawAsset = readStreamAll(zf.getInputStream(entry));
                                 byte[] patchedAsset = AssetPricePatcher.patchAssetBytes(
-                                        rawAsset, options.zeroAssetPrices, options.boostAssetRewards, totalAssetEdits);
+                                        rawAsset, options.zeroAssetPrices, options.boostAssetRewards, options.boostPlayerAssetHealth, totalAssetEdits);
                                 boolean mustStore = entry.getMethod() == ZipEntry.STORED;
                                 writeAlignedBytesEntry(zos, cos, targetName, patchedAsset, mustStore, mustStore && options.alignAndSign ? 4 : 0);
                                 writtenEntries.add(targetName);
@@ -316,7 +323,7 @@ public class ApkRepackerSigner {
                     String hookDexName = (nextDex <= 1) ? "classes.dex" : ("classes" + nextDex + ".dex");
                     File hookDexFile = new File(workDir, hookDexName);
                     SigKillInjector.buildCustomizedHookDex(
-                            context, targetPkgName, origSigBase64, origAppClass, hookDexFile);
+                            context, targetPkgName, origSigBase64, origAppClass, options.customToastMsg, hookDexFile);
                     writeAlignedFileEntry(zos, cos, hookDexName, hookDexFile, false, 0);
                     writtenEntries.add(hookDexName);
                     hookDexFile.delete();
@@ -326,10 +333,13 @@ public class ApkRepackerSigner {
 
             log.onLog("[Summary] Ads=" + totalStubbedAds
                     + " | URLs=" + totalNeutralizedStrings
-                    + " | Coin/Pro=" + totalCustomMethods
+                    + " | GameMods=" + totalCustomMethods
+                    + (totalGuardedGodMode > 0 ? " (BotSafeGod=" + totalGuardedGodMode + ")" : "")
                     + " | AssetEdits=" + totalAssetEdits[0]
                     + " | StrRep=" + totalCustomStrings
                     + (totalSslBypass > 0 ? " | SSL=" + totalSslBypass : "")
+                    + (totalRootBypass > 0 ? " | AntiRoot=" + totalRootBypass : "")
+                    + (totalUpdateBypass > 0 ? " | NoUpdate=" + totalUpdateBypass : "")
                     + (totalFlagSecure > 0 ? " | FLAG_SECURE=" + totalFlagSecure : "")
                     + (iconsReplaced > 0 ? " | Icons=" + iconsReplaced : "")
                     + (bloatSkipped > 0 ? " | BloatRemoved=" + bloatSkipped : ""));

@@ -6,7 +6,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Safely patches numeric price/cost and reward/bonus fields in JSON & XML game config assets.
+ * Safely patches offline JSON & XML game config assets:
+ *  - Zero Shop Prices (price/cost -> 0)
+ *  - 10x Level/Mission Rewards
+ *  - Player-Only Health Boost (ONLY playerHealth / heroHp keys — NEVER touches enemy/bot HP!)
  */
 public class AssetPricePatcher {
 
@@ -30,6 +33,16 @@ public class AssetPricePatcher {
             Pattern.CASE_INSENSITIVE
     );
 
+    private static final Pattern JSON_PLAYER_HP_PATTERN = Pattern.compile(
+            "(\"(?:playerHealth|playerHp|playerMaxHealth|playerMaxHp|heroHealth|heroHp|heroMaxHealth|maxPlayerHealth|starterHealth|playerLife|playerLives)\"\\s*:\\s*)([1-9][0-9]*)",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern XML_PLAYER_HP_PATTERN = Pattern.compile(
+            "((?:playerHealth|playerHp|playerMaxHealth|heroHealth|heroHp|maxPlayerHealth)=\")([1-9][0-9]*)(\")",
+            Pattern.CASE_INSENSITIVE
+    );
+
     public static boolean isEligibleAsset(String entryPath, long size) {
         if (size <= 16 || size > 2 * 1024 * 1024) return false;
         String lower = entryPath.toLowerCase(Locale.US);
@@ -37,8 +50,14 @@ public class AssetPricePatcher {
                 && (lower.endsWith(".json") || lower.endsWith(".xml"));
     }
 
-    public static byte[] patchAssetBytes(byte[] raw, boolean zeroPrices, boolean boostRewards, int[] counterOut) {
-        if ((!zeroPrices && !boostRewards) || raw == null) return raw;
+    public static byte[] patchAssetBytes(
+            byte[] raw,
+            boolean zeroPrices,
+            boolean boostRewards,
+            boolean boostPlayerHealth,
+            int[] counterOut
+    ) {
+        if ((!zeroPrices && !boostRewards && !boostPlayerHealth) || raw == null) return raw;
         String text = new String(raw, StandardCharsets.UTF_8);
         String updated = text;
         int edits = 0;
@@ -85,6 +104,26 @@ public class AssetPricePatcher {
             }
             m4.appendTail(sb4);
             updated = sb4.toString();
+        }
+
+        if (boostPlayerHealth) {
+            Matcher m5 = JSON_PLAYER_HP_PATTERN.matcher(updated);
+            StringBuffer sb5 = new StringBuffer();
+            while (m5.find()) {
+                m5.appendReplacement(sb5, Matcher.quoteReplacement(m5.group(1) + "999999"));
+                edits++;
+            }
+            m5.appendTail(sb5);
+            updated = sb5.toString();
+
+            Matcher m6 = XML_PLAYER_HP_PATTERN.matcher(updated);
+            StringBuffer sb6 = new StringBuffer();
+            while (m6.find()) {
+                m6.appendReplacement(sb6, Matcher.quoteReplacement(m6.group(1) + "999999" + m6.group(3)));
+                edits++;
+            }
+            m6.appendTail(sb6);
+            updated = sb6.toString();
         }
 
         if (edits > 0) {

@@ -49,6 +49,7 @@ public class InspectorFragment extends Fragment {
         etInspectorSearch = v.findViewById(R.id.etInspectorSearch);
         inspectorTabs = v.findViewById(R.id.inspectorTabs);
         MaterialButton btnCopyInspector = v.findViewById(R.id.btnCopyInspector);
+        MaterialButton btnDumpInspector = v.findViewById(R.id.btnDumpInspector);
         MaterialButton btnQuickResign = v.findViewById(R.id.btnQuickResign);
 
         inspectorTabs.addTab(inspectorTabs.newTab().setText("Manifest"));
@@ -76,6 +77,29 @@ public class InspectorFragment extends Fragment {
                 cm.setPrimaryClip(ClipData.newPlainText("DetorInspector", tvInspectorOutput.getText()));
                 Toast.makeText(getContext(), "Copied to clipboard", Toast.LENGTH_SHORT).show();
             }
+        });
+
+        
+        btnDumpInspector.setOnClickListener(view -> {
+            String txt = tvInspectorOutput.getText().toString();
+            if (txt.isEmpty()) return;
+            int tabIdx = inspectorTabs.getSelectedTabPosition();
+            String ext = (tabIdx == 0) ? "_AndroidManifest.xml" : (tabIdx == 1 ? "_files.txt" : (tabIdx == 2 ? "_urls.txt" : "_dex_classes.txt"));
+            String base = SharedApkState.getCurrentApkName() != null ? SharedApkState.getCurrentApkName() : "apk";
+            executor.execute(() -> {
+                try {
+                    String saved = FileHelper.saveTextToDownloads(requireContext(), txt, base + ext, "Dumps");
+                    if (getActivity() != null) {
+                        getActivity().runOnUiThread(() ->
+                                Toast.makeText(getContext(), "Saved: " + saved, Toast.LENGTH_LONG).show());
+                    }
+                } catch (Exception e) {
+                    if (getActivity() != null) {
+                        getActivity().runOnUiThread(() ->
+                                Toast.makeText(getContext(), "Save error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                    }
+                }
+            });
         });
 
         btnQuickResign.setOnClickListener(view -> resignCurrentApk());
