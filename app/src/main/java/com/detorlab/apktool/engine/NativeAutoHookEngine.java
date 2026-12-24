@@ -257,6 +257,14 @@ public class NativeAutoHookEngine {
                 "Free Gems Check Bypass (NOT ENOUGH GEMS)", "Always Succeed (B 0x3F70F8)", CAT_IMPORTANT, true);
 
         hits += tryAddVerifiedHook(out, libPath, data, buf,
+                0x62890CL, 0xA9BE7BFD, ElfArm64Patcher.parseHexBytes("C0 03 5F D6"),
+                "No Flip Freeze — Block Neck Break & Control Lock", "RET (skip onDriverHeadHit)", CAT_IMPORTANT, true);
+
+        hits += tryAddVerifiedHook(out, libPath, data, buf,
+                0x4B47F0L, 0xAA0003E8, ElfArm64Patcher.parseHexBytes("00 00 80 52 C0 03 5F D6"),
+                "No Flip Freeze — Block setDriverDead()", "Return False (keep gas/brake live)", CAT_IMPORTANT, true);
+
+        hits += tryAddVerifiedHook(out, libPath, data, buf,
                 0x628A7CL, 0x3905A268, ElfArm64Patcher.parseHexBytes("1F 20 03 D5"),
                 "Block Extra Driver Dead Flag", "NOP (skip STRB dead)", CAT_EXTRA, false);
 
@@ -281,7 +289,7 @@ public class NativeAutoHookEngine {
 
     private static int analyzeStrippedArm64ByXref(String libPath, byte[] data, Map<String, AutoNativeHook> out) {
         int hits = 0;
-        String keywords = "not enough gems,not enough coins,insufficient,need more coins,driver down,out of fuel,out_of_fuel,head_hit";
+        String keywords = "not enough gems,not enough coins,insufficient coins,insufficient gems,insufficient funds,need more coins,driver down,out of fuel,out_of_fuel";
         List<ElfArm64Patcher.StringXrefHit> xrefs = ElfArm64Patcher.scanStringXrefs(libPath, data, keywords);
         if (xrefs.isEmpty()) return 0;
 

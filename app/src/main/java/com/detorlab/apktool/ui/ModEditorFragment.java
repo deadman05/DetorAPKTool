@@ -65,7 +65,7 @@ public class ModEditorFragment extends Fragment {
     private TextView tvNativeTarget, tvNativeQueueSummary, tvAssetEditorSummary;
     private EditText etNativeOffset, etNativeCustomHex;
     private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk, btnSelectIapHooksDialog, btnPickAutoNativeHooks1Click;
-    private CheckBox cbAutoNative1Click, cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
+    private CheckBox cbAutoNative1Click, cbBuiltInVehicles1Click, cbOptionalGyro1Click, cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
     private NativeAutoHookEngine.AutoScanReport lastAutoNativeReport;
     private File lastAutoNativeFile;
     private boolean userCustomizedNativeHooks = false;
@@ -117,20 +117,23 @@ public class ModEditorFragment extends Fragment {
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
                 if (uri == null || getContext() == null || pendingReplaceAssetPath == null) return;
                 final String targetPath = pendingReplaceAssetPath;
-                executor.execute(() -> {
-                    try {
-                        File copied = FileHelper.copyUriToCache(requireContext(), uri, "asset_replace.bin");
-                        byte[] bytes = readFileAllBytes(copied);
-                        customAssetQueue.put(targetPath, bytes);
-                        runOnUi(() -> {
-                            refreshNativeQueueUi();
-                            appendConsole("[Asset] Queued replacement for " + targetPath + " (" + FileHelper.formatSize(bytes.length) + ")");
-                            Toast.makeText(getContext(), "Queued asset override: " + targetPath, Toast.LENGTH_SHORT).show();
-                        });
-                    } catch (Exception e) {
-                        runOnUi(() -> Toast.makeText(getContext(), "Replace error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                try {
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    try (java.io.InputStream is = requireContext().getContentResolver().openInputStream(uri)) {
+                        if (is == null) throw new java.io.IOException("Cannot open selected file");
+                        byte[] buf = new byte[32768];
+                        int len;
+                        while ((len = is.read(buf)) > 0) bos.write(buf, 0, len);
                     }
-                });
+                    byte[] bytes = bos.toByteArray();
+                    customAssetQueue.put(targetPath, bytes);
+                    refreshNativeQueueUi();
+                    appendConsole("[Asset] Queued replacement for " + targetPath + " (" + FileHelper.formatSize(bytes.length) + ")");
+                    Toast.makeText(getContext(), "Queued asset: " + targetPath, Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    appendConsole("[Asset ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "Picker blocked — use 'Load Local Path' button!", Toast.LENGTH_LONG).show();
+                }
             });
 
 
@@ -275,6 +278,8 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk = v.findViewById(R.id.btnBuildNativeApk);
         btnSelectIapHooksDialog = v.findViewById(R.id.btnSelectIapHooksDialog);
         cbAutoNative1Click = v.findViewById(R.id.cbAutoNative1Click);
+        cbBuiltInVehicles1Click = v.findViewById(R.id.cbBuiltInVehicles1Click);
+        cbOptionalGyro1Click = v.findViewById(R.id.cbOptionalGyro1Click);
         btnPickAutoNativeHooks1Click = v.findViewById(R.id.btnPickAutoNativeHooks1Click);
         cbQuickClone1Click = v.findViewById(R.id.cbQuickClone1Click);
         cbNativeInclude1Click = v.findViewById(R.id.cbNativeInclude1Click);
@@ -586,8 +591,10 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         final boolean autoNative1Click = cbAutoNative1Click != null && cbAutoNative1Click.isChecked();
+        final boolean builtInVehicles = cbBuiltInVehicles1Click != null && cbBuiltInVehicles1Click.isChecked();
+        final boolean optionalGyro = cbOptionalGyro1Click != null && cbOptionalGyro1Click.isChecked();
         final boolean quickClone1Click = cbQuickClone1Click != null && cbQuickClone1Click.isChecked();
-        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
+        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && !builtInVehicles && !optionalGyro && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
             Toast.makeText(getContext(), "Kam se kam 1 mod button ON karein", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -600,7 +607,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v4.3.2 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v4.4 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -627,6 +634,8 @@ public class ModEditorFragment extends Fragment {
                 opts.zeroAssetPrices = modCoins;
                 opts.boostAssetRewards = modCoins;
                 opts.boostPlayerAssetHealth = modGod;
+                opts.enableBuiltInVehicles = builtInVehicles;
+                opts.enableGyroControls = optionalGyro;
                 opts.customCoinValue = coinVal;
                 opts.customHealthValue = hpVal;
                 opts.customToastMsg = brandToast.isEmpty() ? null : brandToast;
@@ -1143,10 +1152,17 @@ public class ModEditorFragment extends Fragment {
         box.addView(etPath, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        EditText etLocalFile = new EditText(requireContext());
+        etLocalFile.setHint("Optional direct file: /sdcard/Download/DetorCars/badcar_model.json");
+        etLocalFile.setSingleLine(true);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(etLocalFile, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         new AlertDialog.Builder(requireContext())
                 .setTitle("Replace Any APK Asset / Vehicle Sprite")
                 .setView(box)
-                .setPositiveButton("Pick Replacement File", (d, w) -> {
+                .setPositiveButton("Pick File", (d, w) -> {
                     String path = etPath.getText().toString().trim();
                     if (path.isEmpty()) {
                         Toast.makeText(getContext(), "Exact asset path daalein", Toast.LENGTH_SHORT).show();
@@ -1154,6 +1170,23 @@ public class ModEditorFragment extends Fragment {
                     }
                     pendingReplaceAssetPath = path;
                     replaceAssetPicker.launch(new String[]{"*/*"});
+                })
+                .setNeutralButton("Load Local Path", (d, w) -> {
+                    String path = etPath.getText().toString().trim();
+                    String localPath = etLocalFile.getText().toString().trim();
+                    if (path.isEmpty() || localPath.isEmpty()) {
+                        Toast.makeText(getContext(), "Dono paths bharein", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    try {
+                        byte[] bytes = readFileAllBytes(new File(localPath));
+                        customAssetQueue.put(path, bytes);
+                        refreshNativeQueueUi();
+                        appendConsole("[Asset] Loaded local file -> " + path + " (" + FileHelper.formatSize(bytes.length) + ")");
+                        Toast.makeText(getContext(), "Loaded: " + path, Toast.LENGTH_SHORT).show();
+                    } catch (Exception e) {
+                        Toast.makeText(getContext(), "Local read error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -1181,7 +1214,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[Unified v4.3.2] Building Universal APK -> Native:" + nativePatchQueue.size()
+        tvModConsole.setText("[Unified v4.4] Building Universal APK -> Native:" + nativePatchQueue.size()
                 + " | Assets:" + customAssetQueue.size()
                 + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
@@ -1194,6 +1227,8 @@ public class ModEditorFragment extends Fragment {
                 opts.nativePatches.addAll(nativePatchQueue);
                 opts.customAssetOverrides.putAll(customAssetQueue);
 
+                opts.enableBuiltInVehicles = cbBuiltInVehicles1Click != null && cbBuiltInVehicles1Click.isChecked();
+                opts.enableGyroControls = cbOptionalGyro1Click != null && cbOptionalGyro1Click.isChecked();
                 if (mergeOneClick) {
                     opts.stubAdSdks = modNoAds;
                     opts.neutralizeAdUrls = modNoAds;
@@ -1204,6 +1239,8 @@ public class ModEditorFragment extends Fragment {
                     opts.zeroAssetPrices = modCoins;
                     opts.boostAssetRewards = modCoins;
                     opts.boostPlayerAssetHealth = modGod;
+                opts.enableBuiltInVehicles = builtInVehicles;
+                opts.enableGyroControls = optionalGyro;
                     opts.customCoinValue = coinVal;
                     opts.customHealthValue = hpVal;
                     opts.customToastMsg = brandToast.isEmpty() ? null : brandToast;
@@ -1305,10 +1342,11 @@ public class ModEditorFragment extends Fragment {
         List<HookPickerDialog.HookItem> items = new ArrayList<>();
         for (SmartModScanner.ModCandidate c : lastModScan.iapCandidates) {
             boolean isOneShot = DexAdPatcher.MOD_ONESHOT_CURRENCY.equals(c.modAction);
-            String tag = isOneShot ? "1-SHOT" : "IAP";
-            String detail = isOneShot
-                    ? "Grants once & stops (No Popup Loop)"
-                    : c.modAction;
+            boolean isFreeShop = DexAdPatcher.MOD_FREE_SHOP_PURCHASE.equals(c.modAction);
+            String tag = isFreeShop ? "FREE-SHOP" : (isOneShot ? "1-SHOT" : "IAP");
+            String detail = isFreeShop
+                    ? "Shop Coin/Gem packs buy for FREE (Zero Billing)"
+                    : (isOneShot ? "Grants once & stops (No Popup Loop)" : c.modAction);
             items.add(new HookPickerDialog.HookItem(tag, c.category, c.shortLabel, detail, c.selected, c));
         }
         HookPickerDialog.show(
@@ -1465,7 +1503,7 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         progressModScan.setVisibility(View.VISIBLE);
-        appendConsole("[AutoNative v4.3.2] Auto-discovering Important, Extra & Custom ARM64 hooks...");
+        appendConsole("[AutoNative v4.4] Auto-discovering Important, Extra & Custom ARM64 hooks...");
         executor.execute(() -> {
             try {
                 if (lastNativeScan == null || !target.equals(lastAutoNativeFile)) {

@@ -9,6 +9,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 
@@ -33,14 +34,30 @@ public class FileHelper {
         File dir = new File(context.getCacheDir(), "picked_apks");
         if (!dir.exists()) dir.mkdirs();
         File out = new File(dir, name);
-        try (InputStream is = context.getContentResolver().openInputStream(uri);
-             OutputStream os = new FileOutputStream(out)) {
-            if (is == null) throw new IOException("Cannot open selected file");
-            byte[] buf = new byte[65536];
-            int len;
-            while ((len = is.read(buf)) > 0) {
-                os.write(buf, 0, len);
+        InputStream is = null;
+        ParcelFileDescriptor pfd = null;
+        try {
+            try {
+                is = context.getContentResolver().openInputStream(uri);
+            } catch (Exception firstErr) {
+                pfd = context.getContentResolver().openFileDescriptor(uri, "r");
+                if (pfd != null) {
+                    is = new FileInputStream(pfd.getFileDescriptor());
+                } else {
+                    throw new IOException(firstErr.getMessage(), firstErr);
+                }
             }
+            if (is == null) throw new IOException("Cannot open selected file");
+            try (OutputStream os = new FileOutputStream(out)) {
+                byte[] buf = new byte[65536];
+                int len;
+                while ((len = is.read(buf)) > 0) {
+                    os.write(buf, 0, len);
+                }
+            }
+        } finally {
+            if (is != null) try { is.close(); } catch (Exception ignored) {}
+            if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
         }
         return out;
     }

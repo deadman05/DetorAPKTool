@@ -60,13 +60,13 @@ jobs:
       - name: Rename Output APKs
         run: |
           mkdir -p output-apks
-          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v4.3.2-Ultra-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v4.3.2-Ultra-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v4.4-Ultra-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v4.4-Ultra-release.apk
           ls -lh output-apks/
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DetorAPKTool-v4.3.2-Ultra-APKs
+          name: DetorAPKTool-v4.4-Ultra-APKs
           path: output-apks/*.apk
           retention-days: 30

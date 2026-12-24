@@ -182,7 +182,7 @@ public class HookPickerDialog {
             h.tvTitle.setText(item.title);
             h.tvDetail.setText(item.detail);
 
-            if ("AUTO".equalsIgnoreCase(item.tag) || "1-SHOT".equalsIgnoreCase(item.tag) || "GOD".equalsIgnoreCase(item.tag) || "PRO".equalsIgnoreCase(item.tag)) {
+            if ("AUTO".equalsIgnoreCase(item.tag) || "1-SHOT".equalsIgnoreCase(item.tag) || "FREE-SHOP".equalsIgnoreCase(item.tag) || "GOD".equalsIgnoreCase(item.tag) || "PRO".equalsIgnoreCase(item.tag)) {
                 h.tvTag.setBackgroundResource(R.drawable.bg_pill_emerald);
                 h.tvTag.setTextColor(ContextCompat.getColor(ctx, R.color.accent_emerald));
             } else if ("EXTRA".equalsIgnoreCase(item.tag) || "COINS".equalsIgnoreCase(item.tag)) {

@@ -571,6 +571,28 @@
                     android:buttonTint="@color/accent_emerald" />
 
                 <CheckBox
+                    android:id="@+id/cbBuiltInVehicles1Click"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:checked="true"
+                    android:text="Built-In Custom Cars: JCB Mechanical Arms + Hyper-Speed + Self-Right"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="11sp"
+                    android:buttonTint="@color/accent_amber" />
+
+                <CheckBox
+                    android:id="@+id/cbOptionalGyro1Click"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:checked="false"
+                    android:text="Optional: Gyro Tilt Controls (Tilt phone for Gas/Brake)"
+                    android:textColor="@color/accent_purple"
+                    android:textSize="11sp"
+                    android:buttonTint="@color/accent_purple" />
+
+                <CheckBox
                     android:id="@+id/cbQuickClone1Click"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1453,7 +1475,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v4.3.2 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
+                android:text="[DetorModder v4.4 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

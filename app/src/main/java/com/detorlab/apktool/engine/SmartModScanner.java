@@ -485,6 +485,17 @@ public class SmartModScanner {
         String ret = m.getReturnType();
         int params = m.getParameterTypes().size();
 
+        // Direct Free Shop Purchase Hook: StartPurchase(String sku) -> credits coins/gems for FREE!
+        if ("V".equals(ret) && params == 1
+                && "Ljava/lang/String;".contentEquals(m.getParameterTypes().get(0))
+                && ("startpurchase".equals(ml) || "launchpurchase".equals(ml) || "purchaseproduct".equals(ml) || "buyproduct".equals(ml))) {
+            addIapCandidate(result, new ModCandidate(
+                    DexAdPatcher.buildMethodKey(m),
+                    "[FREE-SHOP] " + shortCls + "." + mName + "(sku) -> Free Buy",
+                    DexAdPatcher.MOD_FREE_SHOP_PURCHASE, null, CAT_IAP_ONESHOT, false));
+            return;
+        }
+
         if (params == 0 && ("I".equals(ret) || "J".equals(ret) || "F".equals(ret) || "D".equals(ret))) {
             if (containsAny(ml, CURRENCY_WORDS)) {
                 // Clean game IAP currency bridge (e.g. getIAPCoins / getIAPGems) -> SAFE ONE-SHOT GRANT!

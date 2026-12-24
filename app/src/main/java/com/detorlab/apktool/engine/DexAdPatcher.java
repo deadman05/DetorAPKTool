@@ -39,6 +39,7 @@ import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11x;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21s;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction22x;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31c;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction31i;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction3rc;
@@ -76,6 +77,7 @@ public class DexAdPatcher {
 
     public static final String MOD_MAX_CURRENCY = "MAX_CURRENCY";
     public static final String MOD_ONESHOT_CURRENCY = "ONESHOT_CURRENCY";
+    public static final String MOD_FREE_SHOP_PURCHASE = "FREE_SHOP_PURCHASE";
     public static final String MOD_MAX_HEALTH = "MAX_HEALTH";
     public static final String MOD_RETURN_TRUE = "RETURN_TRUE";
     public static final String MOD_RETURN_FALSE = "RETURN_FALSE";
@@ -106,6 +108,8 @@ public class DexAdPatcher {
         public boolean zeroAssetPrices = false;
         public boolean boostAssetRewards = false;
         public boolean boostPlayerAssetHealth = false;
+        public boolean enableBuiltInVehicles = false;
+        public boolean enableGyroControls = false;
         public String newAppName = null;
         public String newPackageName = null;
         public String newVersionName = null;
@@ -121,9 +125,10 @@ public class DexAdPatcher {
         // Internal
         public String unfinalClassDescriptor = null;
 
-        public boolean hasOneShotMods() {
+        public boolean needsRuntimeHelperDex() {
+            if (enableGyroControls) return true;
             for (String act : customMethodMods.values()) {
-                if (MOD_ONESHOT_CURRENCY.equals(act)) return true;
+                if (MOD_ONESHOT_CURRENCY.equals(act) || MOD_FREE_SHOP_PURCHASE.equals(act)) return true;
             }
             return false;
         }
@@ -600,6 +605,18 @@ public class DexAdPatcher {
         } else if (MOD_RETURN_FALSE.equals(action) && "Z".equals(ret)) {
             insns.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
             insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+        } else if (MOD_FREE_SHOP_PURCHASE.equals(action) && "V".equals(ret)
+                && method.getParameterTypes().size() == 1
+                && "Ljava/lang/String;".contentEquals(method.getParameterTypes().get(0))) {
+            int skuReg = regCount - 1;
+            int val = Math.max(500000, options.customCoinValue);
+            insns.add(new ImmutableInstruction22x(Opcode.MOVE_OBJECT_FROM16, 0, skuReg));
+            insns.add(new ImmutableInstruction31i(Opcode.CONST, 1, val));
+            insns.add(new ImmutableInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE, 0, 2,
+                    new ImmutableMethodReference("Lcom/detorlab/sigkill/SigKillHook;", "handleFreeShopPurchase",
+                            Arrays.asList("Ljava/lang/String;", "I"), "V")));
+            insns.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
         } else if (MOD_ONESHOT_CURRENCY.equals(action)) {
             int val = Math.max(1000, options.customCoinValue);
             String grantKey = buildMethodKey(method);

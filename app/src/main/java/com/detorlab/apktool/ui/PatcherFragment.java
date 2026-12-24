@@ -212,7 +212,7 @@ public class PatcherFragment extends Fragment {
         btnAntiSplitOnly.setEnabled(false);
         progressPatch.setVisibility(View.VISIBLE);
         layoutPatchOutput.setVisibility(View.GONE);
-        tvPatchLog.setText("[DetorPatcher v4.3.2 Ultra] Starting "
+        tvPatchLog.setText("[DetorPatcher v4.4 Ultra] Starting "
                 + (antiSplitOnly ? "Anti-Split Universal Merge..." : "Full Patch Pipeline..."));
 
         executor.execute(() -> {

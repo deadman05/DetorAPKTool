@@ -1,26 +1,39 @@
 package com.detorlab.sigkill;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Base64;
+import android.view.MotionEvent;
+import android.view.View;
 import android.widget.Toast;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.HashSet;
+import java.util.Locale;
 
 public final class SigKillHook {
 
     private static volatile boolean sStaticHooked = false;
     private static volatile boolean sToastShown = false;
+    private static volatile boolean sGyroInstalled = false;
     private static volatile Object sProxyPm = null;
     private static volatile Context sAppContext = null;
 
@@ -100,11 +113,6 @@ public final class SigKillHook {
         return null;
     }
 
-    /**
-     * One-Shot IAP Grant gate:
-     * Returns true ONLY on the very first call for a given method key (persisted in SharedPreferences
-     * + fast in-memory HashSet), preventing infinite "Purchase Complete" popup loops!
-     */
     private static synchronized boolean claimOnce(String key) {
         String k = (key == null || key.isEmpty()) ? "default" : key;
         if (sGrantedKeys.contains(k)) return false;
@@ -137,6 +145,150 @@ public final class SigKillHook {
 
     public static double grantOnceDouble(String key, double value) {
         return claimOnce(key) ? value : 0.0d;
+    }
+
+    /**
+     * Free Shop Purchase Handler (Detor APK Tool v4.4):
+     * Intercepts StartPurchase(String sku) so tapping ANY Coin/Gem pack in the Shop
+     * instantly credits Coins/Gems for FREE without opening Google Play Billing!
+     */
+    public static void handleFreeShopPurchase(String sku, int coinGrant) {
+        final Context ctx = resolveAppContext();
+        final String s = (sku != null) ? sku.toLowerCase(Locale.US) : "";
+        final int coinsToGive = Math.max(500000, coinGrant);
+        final int gemsToGive = Math.max(50000, coinGrant / 10);
+
+        boolean wantsGems = s.contains("gem") || s.contains("diamond");
+        boolean wantsBundle = s.contains("bundle") || s.contains("pack") || s.contains("starter")
+                || s.contains("mega") || s.contains("super") || s.contains("offer") || s.contains("deal");
+        boolean wantsCoins = !wantsGems || wantsBundle || s.contains("coin");
+
+        boolean credited = false;
+        if (ctx != null) {
+            try {
+                Class<?> storeCls = Class.forName("com.fingersoft.game.InAppPurchaseStore");
+                if (wantsCoins) {
+                    credited |= invokeStoreGrant(storeCls, "addCoins", ctx, coinsToGive);
+                }
+                if (wantsGems || wantsBundle) {
+                    credited |= invokeStoreGrant(storeCls, "addGems", ctx, gemsToGive);
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        if (ctx != null) {
+            final String msg;
+            if (wantsCoins && (wantsGems || wantsBundle)) {
+                msg = "Free Shop: +" + coinsToGive + " Coins & +" + gemsToGive + " Gems!";
+            } else if (wantsGems) {
+                msg = "Free Shop: +" + gemsToGive + " Gems!";
+            } else {
+                msg = credited
+                        ? ("Free Shop: +" + coinsToGive + " Coins Added!")
+                        : "Free Shop Triggered (" + (sku != null ? sku : "item") + ")";
+            }
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+    }
+
+    private static boolean invokeStoreGrant(Class<?> storeCls, String methodName, Context ctx, int amount) {
+        try {
+            Method m = storeCls.getDeclaredMethod(methodName, Context.class, int.class);
+            m.setAccessible(true);
+            Object receiver = Modifier.isStatic(m.getModifiers()) ? null : storeCls.newInstance();
+            m.invoke(receiver, ctx, Integer.valueOf(amount));
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void installOptionalGyro(Application app) {
+        if (sGyroInstalled || app == null) return;
+        sGyroInstalled = true;
+        try {
+            app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+                private SensorManager sm;
+                private SensorEventListener listener;
+                private int activeSide = 0;
+                private long downTime = 0L;
+
+                private void releaseTouch(final Activity act) {
+                    if (activeSide == 0 || act == null) return;
+                    final int side = activeSide;
+                    activeSide = 0;
+                    dispatchPedal(act, side, MotionEvent.ACTION_UP);
+                }
+
+                private void dispatchPedal(final Activity act, final int side, final int action) {
+                    try {
+                        View root = act.getWindow() != null ? act.getWindow().getDecorView() : null;
+                        if (root == null) return;
+                        int w = root.getWidth();
+                        int h = root.getHeight();
+                        if (w <= 0 || h <= 0) return;
+                        float tx = (side > 0) ? (w * 0.89f) : (w * 0.11f);
+                        float ty = h * 0.84f;
+                        long now = SystemClock.uptimeMillis();
+                        if (action == MotionEvent.ACTION_DOWN) downTime = now;
+                        MotionEvent ev = MotionEvent.obtain(downTime, now, action, tx, ty, 0);
+                        act.dispatchTouchEvent(ev);
+                        ev.recycle();
+                    } catch (Throwable ignored) {}
+                }
+
+                @Override
+                public void onActivityResumed(final Activity activity) {
+                    try {
+                        if (sm == null) {
+                            sm = (SensorManager) activity.getSystemService(Context.SENSOR_SERVICE);
+                        }
+                        if (sm == null) return;
+                        Sensor accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                        if (accel == null) return;
+                        if (listener != null) sm.unregisterListener(listener);
+                        listener = new SensorEventListener() {
+                            @Override
+                            public void onSensorChanged(SensorEvent event) {
+                                if (event == null || event.values == null || event.values.length < 2) return;
+                                float tilt = event.values[1];
+                                int want = 0;
+                                if (tilt > 2.8f) want = 1;
+                                else if (tilt < -2.8f) want = -1;
+                                if (want != activeSide) {
+                                    if (activeSide != 0) dispatchPedal(activity, activeSide, MotionEvent.ACTION_UP);
+                                    activeSide = want;
+                                    if (activeSide != 0) dispatchPedal(activity, activeSide, MotionEvent.ACTION_DOWN);
+                                }
+                            }
+                            @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+                        };
+                        sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_GAME);
+                    } catch (Throwable ignored) {}
+                }
+
+                @Override
+                public void onActivityPaused(Activity activity) {
+                    try {
+                        releaseTouch(activity);
+                        if (sm != null && listener != null) sm.unregisterListener(listener);
+                    } catch (Throwable ignored) {}
+                }
+
+                @Override public void onActivityCreated(Activity a, Bundle b) {}
+                @Override public void onActivityStarted(Activity a) {}
+                @Override public void onActivityStopped(Activity a) {}
+                @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
+                @Override public void onActivityDestroyed(Activity a) {}
+            });
+        } catch (Throwable ignored) {}
     }
 
     public static void showOptionalToast(final Context context, final String message) {

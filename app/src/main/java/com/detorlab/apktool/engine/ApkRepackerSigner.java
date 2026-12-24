@@ -135,7 +135,7 @@ public class ApkRepackerSigner {
                 axOpts.newVersionCode = options.newVersionCode;
                 axOpts.removePermissions.addAll(options.removePermissions);
 
-                if (options.killSignature && origSigBase64 != null) {
+                if ((options.killSignature && origSigBase64 != null) || options.enableGyroControls) {
                     axOpts.injectApplicationClass = SigKillInjector.PROXY_APP_CLASS;
                 }
 
@@ -318,6 +318,20 @@ public class ApkRepackerSigner {
                                 continue;
                             }
 
+                            // v4.4 Built-In Custom Vehicles (JCB Mechanical Arms + Hyper-Speed + Self-Righting)
+                            if (options.enableBuiltInVehicles && VehicleModEngine.isModdableVehicleJson(targetName)) {
+                                byte[] origVeh = readStreamAll(zf.getInputStream(entry));
+                                byte[] moddedVeh = VehicleModEngine.transformVehicleJson(targetName, origVeh);
+                                if (moddedVeh != null) {
+                                    boolean mustStore = entry.getMethod() == ZipEntry.STORED;
+                                    writeAlignedBytesEntry(zos, cos, targetName, moddedVeh, mustStore, mustStore && options.alignAndSign ? 4 : 0);
+                                    writtenEntries.add(targetName);
+                                    customAssetsReplaced++;
+                                    log.onLog("   -> [VehicleMod] Built-In Mod: " + targetName + " (" + FileHelper.formatSize(moddedVeh.length) + ")");
+                                    continue;
+                                }
+                            }
+
                             // Custom Launcher Icon Replacement
                             if (customIconBitmap != null && isLauncherIconImage(targetName)) {
                                 byte[] iconBytes = encodeScaledIcon(customIconBitmap, targetName);
@@ -350,7 +364,7 @@ public class ApkRepackerSigner {
                 }
 
                 // 5. Inject customized SigKill PMS Hook & One-Shot IAP Runtime DEX
-                boolean needsOneShotRuntime = options.hasOneShotMods();
+                boolean needsOneShotRuntime = options.needsRuntimeHelperDex();
                 if ((sigKillManifestHooked && origSigBase64 != null) || needsOneShotRuntime) {
                     int nextDex = highestDexIndex + 1;
                     String hookDexName = (nextDex <= 1) ? "classes.dex" : ("classes" + nextDex + ".dex");
@@ -361,6 +375,7 @@ public class ApkRepackerSigner {
                             (sigKillManifestHooked && origSigBase64 != null) ? origSigBase64 : "",
                             sigKillManifestHooked ? origAppClass : null,
                             options.customToastMsg,
+                            options.enableGyroControls,
                             hookDexFile);
                     writeAlignedFileEntry(zos, cos, hookDexName, hookDexFile, false, 0);
                     writtenEntries.add(hookDexName);
