@@ -329,7 +329,8 @@ public class AxmlPatcher {
 
                 boolean needsRebuild = "manifest".equals(tagName) || "application".equals(tagName)
                         || (isCloning && ("activity".equals(tagName) || "activity-alias".equals(tagName)
-                        || "service".equals(tagName) || "receiver".equals(tagName) || "provider".equals(tagName)));
+                        || "service".equals(tagName) || "receiver".equals(tagName) || "provider".equals(tagName)
+                        || "permission".equals(tagName) || "uses-permission".equals(tagName) || "uses-permission-sdk-23".equals(tagName)));
 
                 if (needsRebuild) {
                     byte[] rebuilt = rebuildStartElement(

@@ -93,7 +93,7 @@ public class ElfArm64Patcher {
         }
 
         public String displayLine() {
-            return String.format(Locale.US, "[0x%X] -> "%s"", codeFileOffset, matchedString);
+            return String.format(Locale.US, "[0x%X] -> \"%s\"", codeFileOffset, matchedString);
         }
     }
 

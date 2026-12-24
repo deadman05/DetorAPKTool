@@ -550,6 +550,7 @@ public class ModEditorFragment extends Fragment {
         int coinVal = parsePositiveInt(etCustomCoinsVal.getText().toString(), 9999999);
         int hpVal = parsePositiveInt(etCustomHpVal.getText().toString(), 999999);
         String brandToast = etBrandToast.getText().toString().trim();
+        final boolean quickClone1Click = cbQuickClone1Click != null && cbQuickClone1Click.isChecked();
 
         btnBuildModdedApk.setEnabled(false);
         btnBuildEditedApk.setEnabled(false);
@@ -605,7 +606,7 @@ public class ModEditorFragment extends Fragment {
                 }
                 if (!nativePatchQueue.isEmpty()) opts.nativePatches.addAll(nativePatchQueue);
                 if (!customAssetQueue.isEmpty()) opts.customAssetOverrides.putAll(customAssetQueue);
-                if (cbQuickClone1Click != null && cbQuickClone1Click.isChecked()) {
+                if (quickClone1Click) {
                     String basePkg = SharedApkState.getCurrentPackageName();
                     if (basePkg != null && !basePkg.isEmpty() && !basePkg.endsWith(".detormod")) {
                         opts.newPackageName = basePkg + ".detormod";
