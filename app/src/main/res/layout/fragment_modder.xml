@@ -13,6 +13,7 @@
         android:background="@color/bg_surface"
         app:tabIndicatorColor="@color/accent_emerald"
         app:tabSelectedTextColor="@color/accent_emerald"
+        app:tabMode="scrollable"
         app:tabTextColor="@color/text_secondary" />
 
     <ScrollView
@@ -672,6 +673,254 @@
 
             </LinearLayout>
 
+
+            <!-- =================================================== -->
+            <!-- TAB 2: NATIVE ARM64 .SO PATCHER & ASSET EDITOR      -->
+            <!-- =================================================== -->
+            <LinearLayout
+                android:id="@+id/panelNativeSo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- Native .so ELF64 Symbol & Hex Patcher Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Native ARM64 .so Symbol &amp; Hex Patcher"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvNativeTarget"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Target: Koi APK selected nahi hai"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScanNativeSo"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:text="Scan .so Libs"
+                            android:textSize="11sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnPickNativeSymbol"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Pick Symbol (0)"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnPickNativeLib"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.15"
+                            android:text="Lib: Auto"
+                            android:textSize="10sp"
+                            android:textColor="@color/text_primary"
+                            app:strokeColor="@color/stroke_subtle"
+                            app:cornerRadius="8dp" />
+
+                        <EditText
+                            android:id="@+id/etNativeOffset"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:paddingHorizontal="10dp"
+                            android:background="@drawable/bg_terminal"
+                            android:hint="Offset (0x1A2B3C)"
+                            android:fontFamily="monospace"
+                            android:textColor="@color/accent_emerald"
+                            android:textColorHint="@color/text_muted"
+                            android:textSize="11sp"
+                            android:singleLine="true" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPickArm64Preset"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="8dp"
+                        android:text="Preset: Return True (MOV W0, #1; RET)"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_cyan"
+                        app:strokeColor="@color/accent_cyan"
+                        app:cornerRadius="8dp" />
+
+                    <EditText
+                        android:id="@+id/etNativeCustomHex"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="6dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="ARM64 Hex Bytes (e.g. 20 00 80 52 C0 03 5F D6)"
+                        android:fontFamily="monospace"
+                        android:text="20 00 80 52 C0 03 5F D6"
+                        android:textColor="@color/accent_amber"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp"
+                        android:singleLine="true" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddNativePatch"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1.3"
+                            android:text="Add To Patch Queue"
+                            android:textSize="11sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnClearNativeQueue"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="0.7"
+                            android:layout_marginStart="8dp"
+                            android:text="Clear"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_red"
+                            app:strokeColor="@color/accent_red"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvNativeQueueSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="8dp"
+                        android:background="@drawable/bg_terminal"
+                        android:fontFamily="monospace"
+                        android:text="Queued Native Patches: 0"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <!-- In-App Asset JSON / Text / Sprite File Editor Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="In-App Asset JSON &amp; Vehicle Sprite Editor"
+                        android:textColor="@color/accent_purple"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvAssetEditorSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="15 MB tak ke JSON/XML/Plist configs edit karein ya custom PNG vehicle sprite replace karein."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnEditJsonAsset"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:text="Edit JSON / Text"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnReplaceAssetFile"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Replace Asset"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBuildNativeApk"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="12dp"
+                    android:text="Build Patched Native / Asset Universal APK"
+                    android:textColor="@color/bg_primary"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/accent_emerald"
+                    app:icon="@drawable/ic_wrench"
+                    app:iconTint="@color/bg_primary"
+                    app:cornerRadius="10dp" />
+
+            </LinearLayout>
+
             <!-- =================================================== -->
             <!-- TAB 2: QUICK EDITOR, CLONER, PERMS & STRING REPLACE -->
             <!-- =================================================== -->
@@ -1060,7 +1309,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v4.0 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
+                android:text="[DetorModder v4.1 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

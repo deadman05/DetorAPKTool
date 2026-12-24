@@ -25,6 +25,7 @@ import com.detorlab.apktool.engine.ApkDiffEngine;
 import com.detorlab.apktool.engine.ApkRepackerSigner;
 import com.detorlab.apktool.engine.ApkScanner;
 import com.detorlab.apktool.engine.DexAdPatcher;
+import com.detorlab.apktool.engine.ElfArm64Patcher;
 import com.detorlab.apktool.engine.SmartModScanner;
 import com.detorlab.apktool.engine.SplitApkInstaller;
 import com.detorlab.apktool.model.ScanReport;
@@ -34,7 +35,11 @@ import com.google.android.material.tabs.TabLayout;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -44,7 +49,7 @@ public class ModEditorFragment extends Fragment {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    private LinearLayout panelCoinsPro, panelQuickEditor, panelApkDiff, layoutModOutput;
+    private LinearLayout panelCoinsPro, panelNativeSo, panelQuickEditor, panelApkDiff, layoutModOutput;
     private LinearLayout cardModNoAds, cardModCoins, cardModGod, cardModPro, cardModAmmoFuel, cardModBypass;
     private ImageView ivModNoAds, ivModCoins, ivModGod, ivModPro, ivModAmmoFuel, ivModBypass;
     private TextView tvModNoAdsState, tvModCoinsState, tvModGodState, tvModProState, tvModAmmoFuelState, tvModBypassState;
@@ -54,6 +59,9 @@ public class ModEditorFragment extends Fragment {
     private EditText etCustomCoinsVal, etCustomHpVal, etBrandToast;
     private EditText etNewAppName, etNewPackageName, etNewVersionName, etNewVersionCode, etStringFind, etStringReplace;
     private MaterialButton btnPickRemovePerms, btnBuildModdedApk, btnBuildEditedApk, btnExportIl2cpp, btnModUninstallOrig;
+    private TextView tvNativeTarget, tvNativeQueueSummary, tvAssetEditorSummary;
+    private EditText etNativeOffset, etNativeCustomHex;
+    private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk;
 
     // 1-Click Toggle States
     private boolean modNoAds = true;
@@ -71,6 +79,34 @@ public class ModEditorFragment extends Fragment {
     private File customIconFile;
     private File diffFileA, diffFileB;
     private File lastBuiltApk;
+    // v4.1 Native ARM64 .so & Asset Editor State
+    private ElfArm64Patcher.NativeScanResult lastNativeScan;
+    private String selectedNativeLibPath = null;
+    private String selectedArm64PresetKey = ElfArm64Patcher.PRESET_RET_TRUE;
+    private final List<ElfArm64Patcher.NativePatchRule> nativePatchQueue = new ArrayList<>();
+    private final Map<String, byte[]> customAssetQueue = new LinkedHashMap<>();
+    private String pendingReplaceAssetPath = null;
+
+    private final ActivityResultLauncher<String[]> replaceAssetPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null || pendingReplaceAssetPath == null) return;
+                final String targetPath = pendingReplaceAssetPath;
+                executor.execute(() -> {
+                    try {
+                        File copied = FileHelper.copyUriToCache(requireContext(), uri, "asset_replace.bin");
+                        byte[] bytes = readFileAllBytes(copied);
+                        customAssetQueue.put(targetPath, bytes);
+                        runOnUi(() -> {
+                            refreshNativeQueueUi();
+                            appendConsole("[Asset] Queued replacement for " + targetPath + " (" + FileHelper.formatSize(bytes.length) + ")");
+                            Toast.makeText(getContext(), "Queued asset override: " + targetPath, Toast.LENGTH_SHORT).show();
+                        });
+                    } catch (Exception e) {
+                        runOnUi(() -> Toast.makeText(getContext(), "Replace error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                });
+            });
+
 
     private final ActivityResultLauncher<String[]> modApkPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -82,6 +118,10 @@ public class ModEditorFragment extends Fragment {
                         SharedApkState.setLatestReport(null);
                         lastModScan = null;
                         lastScannedFile = null;
+                        lastNativeScan = null;
+                        selectedNativeLibPath = null;
+                        nativePatchQueue.clear();
+                        customAssetQueue.clear();
                         userCustomizedManualHooks = false;
                         runOnUi(() -> {
                             updateTargetLabels();
@@ -143,6 +183,7 @@ public class ModEditorFragment extends Fragment {
 
         TabLayout modderTabs = v.findViewById(R.id.modderTabs);
         panelCoinsPro = v.findViewById(R.id.panelCoinsPro);
+        panelNativeSo = v.findViewById(R.id.panelNativeSo);
         panelQuickEditor = v.findViewById(R.id.panelQuickEditor);
         panelApkDiff = v.findViewById(R.id.panelApkDiff);
         layoutModOutput = v.findViewById(R.id.layoutModOutput);
@@ -197,9 +238,19 @@ public class ModEditorFragment extends Fragment {
         tvModSuccessInfo = v.findViewById(R.id.tvModSuccessInfo);
         tvModConsole = v.findViewById(R.id.tvModConsole);
         btnModUninstallOrig = v.findViewById(R.id.btnModUninstallOrig);
+        tvNativeTarget = v.findViewById(R.id.tvNativeTarget);
+        tvNativeQueueSummary = v.findViewById(R.id.tvNativeQueueSummary);
+        tvAssetEditorSummary = v.findViewById(R.id.tvAssetEditorSummary);
+        etNativeOffset = v.findViewById(R.id.etNativeOffset);
+        etNativeCustomHex = v.findViewById(R.id.etNativeCustomHex);
+        btnPickNativeSymbol = v.findViewById(R.id.btnPickNativeSymbol);
+        btnPickNativeLib = v.findViewById(R.id.btnPickNativeLib);
+        btnPickArm64Preset = v.findViewById(R.id.btnPickArm64Preset);
+        btnBuildNativeApk = v.findViewById(R.id.btnBuildNativeApk);
 
-        modderTabs.addTab(modderTabs.newTab().setText("1-Click Mod"));
-        modderTabs.addTab(modderTabs.newTab().setText("Quick Editor"));
+        modderTabs.addTab(modderTabs.newTab().setText("1-Click"));
+        modderTabs.addTab(modderTabs.newTab().setText("Native .so"));
+        modderTabs.addTab(modderTabs.newTab().setText("Editor"));
         modderTabs.addTab(modderTabs.newTab().setText("APK Diff"));
 
         modderTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
@@ -207,9 +258,10 @@ public class ModEditorFragment extends Fragment {
             public void onTabSelected(TabLayout.Tab tab) {
                 int pos = tab.getPosition();
                 panelCoinsPro.setVisibility(pos == 0 ? View.VISIBLE : View.GONE);
-                panelQuickEditor.setVisibility(pos == 1 ? View.VISIBLE : View.GONE);
-                panelApkDiff.setVisibility(pos == 2 ? View.VISIBLE : View.GONE);
-                tvModConsole.setVisibility(pos == 2 ? View.GONE : View.VISIBLE);
+                panelNativeSo.setVisibility(pos == 1 ? View.VISIBLE : View.GONE);
+                panelQuickEditor.setVisibility(pos == 2 ? View.VISIBLE : View.GONE);
+                panelApkDiff.setVisibility(pos == 3 ? View.VISIBLE : View.GONE);
+                tvModConsole.setVisibility(pos == 3 ? View.GONE : View.VISIBLE);
             }
             @Override public void onTabUnselected(TabLayout.Tab tab) {}
             @Override public void onTabReselected(TabLayout.Tab tab) {}
@@ -247,6 +299,21 @@ public class ModEditorFragment extends Fragment {
             syncHooksWithToggles();
             refreshToggleCards();
         });
+
+        
+        v.findViewById(R.id.btnScanNativeSo).setOnClickListener(view -> runNativeSoScan());
+        btnPickNativeLib.setOnClickListener(view -> openPickNativeLibDialog());
+        btnPickNativeSymbol.setOnClickListener(view -> openPickNativeSymbolDialog());
+        btnPickArm64Preset.setOnClickListener(view -> openArm64PresetDialog());
+        v.findViewById(R.id.btnAddNativePatch).setOnClickListener(view -> addNativePatchToQueue());
+        v.findViewById(R.id.btnClearNativeQueue).setOnClickListener(view -> {
+            nativePatchQueue.clear();
+            customAssetQueue.clear();
+            refreshNativeQueueUi();
+        });
+        v.findViewById(R.id.btnEditJsonAsset).setOnClickListener(view -> openAssetJsonEditorPicker());
+        v.findViewById(R.id.btnReplaceAssetFile).setOnClickListener(view -> openReplaceAssetPathDialog());
+        btnBuildNativeApk.setOnClickListener(view -> buildNativeAndAssetPatchedApk());
 
         v.findViewById(R.id.btnModPickApk).setOnClickListener(view -> modApkPicker.launch(new String[]{"*/*"}));
         v.findViewById(R.id.btnScanModHooks).setOnClickListener(view -> runSmartModScan());
@@ -330,6 +397,7 @@ public class ModEditorFragment extends Fragment {
                 : "Target: Koi APK selected nahi hai";
         tvModTarget.setText(txt);
         tvEditorTarget.setText(txt);
+        if (tvNativeTarget != null) tvNativeTarget.setText(txt);
     }
 
     private void runSmartModScan() {
@@ -471,7 +539,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v4.0 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v4.1 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -709,6 +777,350 @@ public class ModEditorFragment extends Fragment {
 
     private void runOnUi(Runnable action) {
         if (getActivity() != null && isAdded()) getActivity().runOnUiThread(action);
+    }
+
+
+    // =========================================================================
+    // v4.1 NATIVE ARM64 .SO SYMBOL/HEX PATCHER & IN-APP ASSET EDITOR
+    // =========================================================================
+    private void runNativeSoScan() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        progressModScan.setVisibility(View.VISIBLE);
+        appendConsole("[NativeELF] Scanning arm64-v8a .so libraries, JNI symbols & editable assets...");
+        executor.execute(() -> {
+            try {
+                ElfArm64Patcher.NativeScanResult res = ElfArm64Patcher.scanNativeAndAssets(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                lastNativeScan = res;
+                if (!res.arm64Libs.isEmpty()) {
+                    // Auto-pick libgame.so or libil2cpp.so if present
+                    selectedNativeLibPath = res.arm64Libs.get(0);
+                    for (String lib : res.arm64Libs) {
+                        String l = lib.toLowerCase(Locale.US);
+                        if (l.endsWith("libgame.so") || l.endsWith("libil2cpp.so") || l.endsWith("libcocos2dcpp.so")) {
+                            selectedNativeLibPath = lib;
+                            break;
+                        }
+                    }
+                }
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    btnPickNativeSymbol.setText("Pick Symbol (" + res.symbols.size() + ")");
+                    if (selectedNativeLibPath != null) {
+                        String leaf = selectedNativeLibPath.substring(selectedNativeLibPath.lastIndexOf('/') + 1);
+                        btnPickNativeLib.setText("Lib: " + leaf);
+                    }
+                    tvAssetEditorSummary.setText("Scanned -> " + res.arm64Libs.size() + " ARM64 .so libs | "
+                            + res.symbols.size() + " ELF symbols | " + res.editableAssets.size() + " editable JSON/XML/Plist files");
+                    appendConsole("[NativeELF] Found " + res.arm64Libs.size() + " ARM64 .so lib(s), "
+                            + res.symbols.size() + " exported symbols, " + res.editableAssets.size() + " editable assets.");
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    appendConsole("[NativeELF ERROR] " + e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void openPickNativeLibDialog() {
+        if (lastNativeScan == null || lastNativeScan.arm64Libs.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle 'Scan .so Libs' tap karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] libs = lastNativeScan.arm64Libs.toArray(new String[0]);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Select Target ARM64 Library")
+                .setItems(libs, (d, which) -> {
+                    selectedNativeLibPath = libs[which];
+                    String leaf = selectedNativeLibPath.substring(selectedNativeLibPath.lastIndexOf('/') + 1);
+                    btnPickNativeLib.setText("Lib: " + leaf);
+                })
+                .show();
+    }
+
+    private void openPickNativeSymbolDialog() {
+        if (lastNativeScan == null || lastNativeScan.symbols.isEmpty()) {
+            Toast.makeText(getContext(), "Koi exported ELF symbol nahi mila — manual hex offset use karein", Toast.LENGTH_LONG).show();
+            return;
+        }
+        // Quick keyword filter prompt so 64+ JNI functions are easy to search
+        EditText etFilter = new EditText(requireContext());
+        etFilter.setHint("Filter symbol (blank = all, e.g. AdFree, Popup, Test, Fuel)");
+        etFilter.setSingleLine(true);
+
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 24, 48, 8);
+        box.addView(etFilter, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Search ELF64 Symbols (" + lastNativeScan.symbols.size() + ")")
+                .setView(box)
+                .setPositiveButton("Show List", (d, w) -> showFilteredSymbolPicker(etFilter.getText().toString().trim()))
+                .setNeutralButton("Show All", (d, w) -> showFilteredSymbolPicker(""))
+                .show();
+    }
+
+    private void showFilteredSymbolPicker(String query) {
+        String q = query.toLowerCase(Locale.US);
+        List<ElfArm64Patcher.ElfSymbol> matches = new ArrayList<>();
+        for (ElfArm64Patcher.ElfSymbol sym : lastNativeScan.symbols) {
+            if (q.isEmpty() || sym.name.toLowerCase(Locale.US).contains(q) || sym.libPath.toLowerCase(Locale.US).contains(q)) {
+                matches.add(sym);
+            }
+        }
+        if (matches.isEmpty()) {
+            Toast.makeText(getContext(), "No symbols match: " + query, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] rows = new String[matches.size()];
+        for (int i = 0; i < matches.size(); i++) rows[i] = matches.get(i).displayLine();
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Tap Symbol To Auto-Fill Offset")
+                .setItems(rows, (d, which) -> {
+                    ElfArm64Patcher.ElfSymbol chosen = matches.get(which);
+                    selectedNativeLibPath = chosen.libPath;
+                    String leaf = selectedNativeLibPath.substring(selectedNativeLibPath.lastIndexOf('/') + 1);
+                    btnPickNativeLib.setText("Lib: " + leaf);
+                    etNativeOffset.setText(String.format(Locale.US, "0x%X", chosen.fileOffset));
+                    appendConsole("[Symbol] Selected " + chosen.name + " @ " + String.format(Locale.US, "0x%X", chosen.fileOffset));
+                })
+                .show();
+    }
+
+    private void openArm64PresetDialog() {
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Choose ARM64 Patch Preset")
+                .setItems(ElfArm64Patcher.PRESET_LABELS, (d, which) -> {
+                    selectedArm64PresetKey = ElfArm64Patcher.PRESET_KEYS[which];
+                    btnPickArm64Preset.setText("Preset: " + ElfArm64Patcher.PRESET_LABELS[which]);
+                    byte[] preset = ElfArm64Patcher.getPresetBytes(selectedArm64PresetKey);
+                    if (preset != null) {
+                        etNativeCustomHex.setText(ElfArm64Patcher.bytesToHex(preset));
+                    } else {
+                        etNativeCustomHex.setText("");
+                        etNativeCustomHex.requestFocus();
+                    }
+                })
+                .show();
+    }
+
+    private void addNativePatchToQueue() {
+        if (selectedNativeLibPath == null || selectedNativeLibPath.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle 'Scan .so Libs' karke .so library select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long offset = ElfArm64Patcher.parseHexOffset(etNativeOffset.getText().toString());
+        if (offset < 0) {
+            Toast.makeText(getContext(), "Valid hex offset daalein (e.g. 0x1A2B3C)", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        byte[] patchBytes = ElfArm64Patcher.parseHexBytes(etNativeCustomHex.getText().toString());
+        if (patchBytes == null || patchBytes.length == 0) {
+            Toast.makeText(getContext(), "Valid ARM64 hex bytes daalein (even hex chars)", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ElfArm64Patcher.NativePatchRule rule = new ElfArm64Patcher.NativePatchRule(
+                selectedNativeLibPath, offset, patchBytes, selectedArm64PresetKey);
+        nativePatchQueue.add(rule);
+        refreshNativeQueueUi();
+        appendConsole("[Queue+] " + rule.summary());
+    }
+
+    private void refreshNativeQueueUi() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Queued Native Patches: ").append(nativePatchQueue.size())
+                .append(" | Asset Overrides: ").append(customAssetQueue.size());
+        for (int i = 0; i < nativePatchQueue.size(); i++) {
+            sb.append("\n  ").append(i + 1).append(". ").append(nativePatchQueue.get(i).summary());
+        }
+        for (String assetPath : customAssetQueue.keySet()) {
+            sb.append("\n  [Asset] ").append(assetPath).append(" (").append(FileHelper.formatSize(customAssetQueue.get(assetPath).length)).append(")");
+        }
+        tvNativeQueueSummary.setText(sb.toString());
+    }
+
+    private void openAssetJsonEditorPicker() {
+        if (lastNativeScan == null || lastNativeScan.editableAssets.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle 'Scan .so Libs' tap karein taaki assets list load ho", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] assets = lastNativeScan.editableAssets.toArray(new String[0]);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Select JSON / XML / Plist Asset To Edit")
+                .setItems(assets, (d, which) -> openAssetSearchReplaceDialog(assets[which]))
+                .show();
+    }
+
+    private void openAssetSearchReplaceDialog(String assetPath) {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null) return;
+
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 20, 48, 8);
+
+        TextView hint = new TextView(requireContext());
+        hint.setText("File: " + assetPath + "\nExact text/key-value find karke replace karein (e.g. \"fuel\":100 -> \"fuel\":99999):");
+        hint.setTextSize(12f);
+        box.addView(hint);
+
+        EditText etFind = new EditText(requireContext());
+        etFind.setHint("Find text inside file");
+        box.addView(etFind);
+
+        EditText etRep = new EditText(requireContext());
+        etRep.setHint("Replace with");
+        box.addView(etRep);
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Edit Asset: " + assetPath.substring(assetPath.lastIndexOf('/') + 1))
+                .setView(box)
+                .setPositiveButton("Apply Edit", (d, w) -> {
+                    String find = etFind.getText().toString();
+                    String rep = etRep.getText().toString();
+                    if (find.isEmpty()) {
+                        Toast.makeText(getContext(), "Find text khali nahi hona chahiye", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    executor.execute(() -> {
+                        try {
+                            byte[] raw = customAssetQueue.containsKey(assetPath)
+                                    ? customAssetQueue.get(assetPath)
+                                    : ElfArm64Patcher.readEntryFromBundle(requireContext(), target, SharedApkState.getCurrentSplitFiles(), assetPath);
+                            if (raw == null) throw new IllegalStateException("Asset not found in bundle");
+                            String txt = new String(raw, StandardCharsets.UTF_8);
+                            if (!txt.contains(find)) {
+                                runOnUi(() -> Toast.makeText(getContext(), "Text not found inside " + assetPath, Toast.LENGTH_LONG).show());
+                                return;
+                            }
+                            int occurrences = (txt.length() - txt.replace(find, "").length()) / find.length();
+                            String updated = txt.replace(find, rep);
+                            customAssetQueue.put(assetPath, updated.getBytes(StandardCharsets.UTF_8));
+                            runOnUi(() -> {
+                                refreshNativeQueueUi();
+                                appendConsole("[AssetEdit] Replaced " + occurrences + " match(es) in " + assetPath);
+                                Toast.makeText(getContext(), "Queued " + occurrences + " edit(s) in " + assetPath, Toast.LENGTH_SHORT).show();
+                            });
+                        } catch (Exception e) {
+                            runOnUi(() -> Toast.makeText(getContext(), "Edit error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openReplaceAssetPathDialog() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        EditText etPath = new EditText(requireContext());
+        etPath.setHint("e.g. assets/atlas/vehicles-0.png ya assets/default.json");
+        etPath.setSingleLine(true);
+
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 24, 48, 8);
+        box.addView(etPath, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Replace Any APK Asset / Vehicle Sprite")
+                .setView(box)
+                .setPositiveButton("Pick Replacement File", (d, w) -> {
+                    String path = etPath.getText().toString().trim();
+                    if (path.isEmpty()) {
+                        Toast.makeText(getContext(), "Exact asset path daalein", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    pendingReplaceAssetPath = path;
+                    replaceAssetPicker.launch(new String[]{"*/*"});
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void buildNativeAndAssetPatchedApk() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle kam se kam 1 Native .so patch ya Asset edit queue karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
+        opts.mergeUniversalApk = true;
+        opts.killSignature = true;
+        opts.stubAdSdks = false;
+        opts.neutralizeAdUrls = false;
+        opts.disableManifestAds = false;
+        opts.removeTelegramPopups = false;
+        opts.alignAndSign = true;
+        opts.nativePatches.addAll(nativePatchQueue);
+        opts.customAssetOverrides.putAll(customAssetQueue);
+
+        btnBuildModdedApk.setEnabled(false);
+        btnBuildEditedApk.setEnabled(false);
+        btnBuildNativeApk.setEnabled(false);
+        progressModScan.setVisibility(View.VISIBLE);
+        layoutModOutput.setVisibility(View.GONE);
+        tvModConsole.setText("[NativePatcher v4.1] Building Universal APK with "
+                + nativePatchQueue.size() + " ARM64 patch(es) & " + customAssetQueue.size() + " asset override(s)...");
+
+        executor.execute(() -> {
+            try {
+                File out = ApkRepackerSigner.mergeAndPatchToUniversalApk(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(),
+                        SharedApkState.getCurrentApkName(), opts, "_detor_native",
+                        line -> runOnUi(() -> appendConsole(line)));
+                lastBuiltApk = out;
+                String saved = FileHelper.saveToDownloads(requireContext(), out, out.getName(), "NativeMod");
+                String pkg = SharedApkState.getCurrentPackageName();
+                boolean origInstalled = pkg != null && FileHelper.isPackageInstalled(requireContext(), pkg);
+
+                runOnUi(() -> {
+                    appendConsole("[Saved] " + saved);
+                    progressModScan.setVisibility(View.GONE);
+                    btnBuildModdedApk.setEnabled(true);
+                    btnBuildEditedApk.setEnabled(true);
+                    btnBuildNativeApk.setEnabled(true);
+                    layoutModOutput.setVisibility(View.VISIBLE);
+                    tvModSuccessInfo.setText("Native Patched Universal APK -> " + saved);
+                    btnModUninstallOrig.setVisibility(origInstalled ? View.VISIBLE : View.GONE);
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    appendConsole("[ERROR] " + e.getMessage());
+                    progressModScan.setVisibility(View.GONE);
+                    btnBuildModdedApk.setEnabled(true);
+                    btnBuildEditedApk.setEnabled(true);
+                    btnBuildNativeApk.setEnabled(true);
+                    Toast.makeText(getContext(), "Build error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private static byte[] readFileAllBytes(File file) throws Exception {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
+            byte[] buf = new byte[32768];
+            int len;
+            while ((len = fis.read(buf)) > 0) bos.write(buf, 0, len);
+        }
+        return bos.toByteArray();
     }
 
     @Override

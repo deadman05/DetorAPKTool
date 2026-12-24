@@ -258,7 +258,7 @@ public class SmartModScanner {
                     scanIl2cppMetadata(zf.getInputStream(entry), result);
                 } else if ((lower.startsWith("assets/") || lower.startsWith("res/raw/"))
                         && (lower.endsWith(".json") || lower.endsWith(".xml") || lower.endsWith(".csv"))
-                        && entry.getSize() > 16 && entry.getSize() < 1500000) {
+                        && entry.getSize() > 16 && entry.getSize() < 15 * 1024 * 1024) {
                     if (assetContainsModdableKeys(zf.getInputStream(entry))) {
                         result.assetConfigFiles.add(name);
                     }

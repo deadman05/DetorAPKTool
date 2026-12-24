@@ -193,6 +193,8 @@ public class ApkRepackerSigner {
             int[] totalAssetEdits = new int[]{0};
             int iconsReplaced = 0;
             int bloatSkipped = 0;
+            int nativePatchesApplied = 0;
+            int customAssetsReplaced = 0;
             int highestDexIndex = 0;
 
             Set<String> writtenEntries = new HashSet<>();
@@ -286,6 +288,34 @@ public class ApkRepackerSigner {
 
                             if (writtenEntries.contains(targetName)) continue;
 
+                            // v4.1 Native ARM64 .so Binary Patcher (4096-byte aligned STORED)
+                            if (!options.nativePatches.isEmpty() && isNativeLib(targetName)) {
+                                List<ElfArm64Patcher.NativePatchRule> matchingRules = new ArrayList<>();
+                                for (ElfArm64Patcher.NativePatchRule rule : options.nativePatches) {
+                                    if (targetName.equals(rule.libPath)) matchingRules.add(rule);
+                                }
+                                if (!matchingRules.isEmpty()) {
+                                    log.onLog("   -> Patching native " + targetName + " (" + matchingRules.size() + " rule(s))...");
+                                    byte[] soBytes = readStreamAll(zf.getInputStream(entry));
+                                    int applied = ElfArm64Patcher.applyNativePatches(soBytes, matchingRules);
+                                    nativePatchesApplied += applied;
+                                    writeAlignedBytesEntry(zos, cos, targetName, soBytes, true, options.alignAndSign ? 4096 : 0);
+                                    writtenEntries.add(targetName);
+                                    continue;
+                                }
+                            }
+
+                            // v4.1 Custom Asset / Sprite / JSON File Override
+                            if (!options.customAssetOverrides.isEmpty() && options.customAssetOverrides.containsKey(targetName)) {
+                                byte[] customBytes = options.customAssetOverrides.get(targetName);
+                                boolean mustStore = entry.getMethod() == ZipEntry.STORED;
+                                writeAlignedBytesEntry(zos, cos, targetName, customBytes, mustStore, mustStore && options.alignAndSign ? 4 : 0);
+                                writtenEntries.add(targetName);
+                                customAssetsReplaced++;
+                                log.onLog("   -> Replaced asset: " + targetName + " (" + FileHelper.formatSize(customBytes.length) + ")");
+                                continue;
+                            }
+
                             // Custom Launcher Icon Replacement
                             if (customIconBitmap != null && isLauncherIconImage(targetName)) {
                                 byte[] iconBytes = encodeScaledIcon(customIconBitmap, targetName);
@@ -342,6 +372,8 @@ public class ApkRepackerSigner {
                     + (totalUpdateBypass > 0 ? " | NoUpdate=" + totalUpdateBypass : "")
                     + (totalFlagSecure > 0 ? " | FLAG_SECURE=" + totalFlagSecure : "")
                     + (iconsReplaced > 0 ? " | Icons=" + iconsReplaced : "")
+                    + (nativePatchesApplied > 0 ? " | NativeSO=" + nativePatchesApplied : "")
+                    + (customAssetsReplaced > 0 ? " | CustomAssets=" + customAssetsReplaced : "")
                     + (bloatSkipped > 0 ? " | BloatRemoved=" + bloatSkipped : ""));
 
             if (options.alignAndSign) {

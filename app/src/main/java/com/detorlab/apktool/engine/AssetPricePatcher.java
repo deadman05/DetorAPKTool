@@ -44,7 +44,7 @@ public class AssetPricePatcher {
     );
 
     public static boolean isEligibleAsset(String entryPath, long size) {
-        if (size <= 16 || size > 2 * 1024 * 1024) return false;
+        if (size <= 16 || size > 15 * 1024 * 1024) return false;
         String lower = entryPath.toLowerCase(Locale.US);
         return (lower.startsWith("assets/") || lower.startsWith("res/raw/"))
                 && (lower.endsWith(".json") || lower.endsWith(".xml"));

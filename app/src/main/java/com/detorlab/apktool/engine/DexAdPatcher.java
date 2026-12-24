@@ -113,6 +113,8 @@ public class DexAdPatcher {
         public final Map<String, String> customStringReplacements = new LinkedHashMap<>();
         public final Map<String, String> customMethodMods = new HashMap<>();
         public final Map<String, String> customMethodGuards = new HashMap<>();
+        public final List<ElfArm64Patcher.NativePatchRule> nativePatches = new ArrayList<>();
+        public final Map<String, byte[]> customAssetOverrides = new LinkedHashMap<>();
 
         // Internal
         public String unfinalClassDescriptor = null;
