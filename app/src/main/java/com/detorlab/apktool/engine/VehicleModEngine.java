@@ -7,11 +7,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * Detor Built-In Box2D Vehicle Mod Engine (v4.4 Ultra):
- *  - assets/vehicles/badcar_model.json    -> JCB Excavator with Front Mechanical Boom/Scoop + Rear Self-Righting Hydraulic Arm
- *  - assets/vehicles/boringcar_model.json -> Hyper-Speed Supercar (1.85x wheel radius, 18,000 torque, ultra-light, self-righting CoM)
- *  - assets/vehicles/fastbike_model.json  -> Hyper-Rocket Superbike (1.80x wheel radius, 22,000 torque, zero drag, self-righting pitch)
- *  - assets/vehicles/projectcar_model.json -> Turbo Project Car (1.75x wheel radius, 18,000 torque, self-righting CoM)
+ * Detor Built-In Box2D Vehicle Mod Engine (v4.4.2 Ultra):
+ *  - assets/vehicles/badcar_model.json     -> Visible JCB Excavator (digger_body + Front Hydraulic Boom/Scoop + Rear Self-Righting Arm)
+ *                                             with required customProperties: useInGame=true & exact Cocos2d-x sprite names!
+ *  - assets/vehicles/boringcar_model.json  -> Hyper-Speed Supercar (1.65x synced wheels, 35,000 torque, ultra-light, self-righting CoM)
+ *  - assets/vehicles/fastbike_model.json   -> Hyper-Rocket Superbike (1.60x synced wheels, 38,000 torque, zero drag, self-righting pitch)
+ *  - assets/vehicles/projectcar_model.json -> Turbo Project Car (1.55x synced wheels, 32,000 torque, self-righting CoM)
  */
 public class VehicleModEngine {
 
@@ -32,11 +33,11 @@ public class VehicleModEngine {
             if (l.equals("assets/vehicles/badcar_model.json")) {
                 buildJcbExcavator(root);
             } else if (l.equals("assets/vehicles/boringcar_model.json")) {
-                buildHyperSpeedVehicle(root, 1.48, 1.48, 22000.0, 5.5, 0.48, -0.35);
+                buildHyperSpeedVehicle(root, 1.65, 1.65, 35000.0, 6.0, 0.42, -0.42);
             } else if (l.equals("assets/vehicles/fastbike_model.json")) {
-                buildHyperSpeedVehicle(root, 1.42, 1.42, 26000.0, 5.5, 0.50, -0.32);
+                buildHyperSpeedVehicle(root, 1.60, 1.60, 38000.0, 6.0, 0.44, -0.38);
             } else if (l.equals("assets/vehicles/projectcar_model.json")) {
-                buildHyperSpeedVehicle(root, 1.42, 1.42, 22000.0, 5.2, 0.52, -0.32);
+                buildHyperSpeedVehicle(root, 1.55, 1.55, 32000.0, 5.5, 0.46, -0.36);
             } else {
                 return null;
             }
@@ -54,8 +55,9 @@ public class VehicleModEngine {
 
         int chassisIdx = -1;
         double cx = 0.0, cy = 0.0;
-        int carCat = 8;
-        int wheelMask = 65535;
+        // Native HCR vehicle collision filter: cat=8, mask=46022 -> hits ground/obstacles, NEVER hits car/wheels/driver!
+        int armCat = 8;
+        int armMask = 46022;
 
         for (int i = 0; i < bodies.length(); i++) {
             JSONObject b = bodies.getJSONObject(i);
@@ -67,7 +69,7 @@ public class VehicleModEngine {
                     cx = pos.optDouble("x", 0.0);
                     cy = pos.optDouble("y", 0.0);
                 }
-                if (b.has("massData-mass")) b.put("massData-mass", b.optDouble("massData-mass", 1.5) * 0.92);
+                if (b.has("massData-mass")) b.put("massData-mass", b.optDouble("massData-mass", 1.65) * 0.90);
                 if (b.has("massData-I")) b.put("massData-I", b.optDouble("massData-I", 0.5) * 0.65);
                 JSONObject com = b.optJSONObject("massData-center");
                 if (com != null) com.put("y", com.optDouble("y", 0.0) - 0.35);
@@ -77,17 +79,13 @@ public class VehicleModEngine {
             if (fix != null) {
                 for (int k = 0; k < fix.length(); k++) {
                     JSONObject f = fix.getJSONObject(k);
-                    if ("chassis".equals(name) && f.has("filter-categoryBits")) {
-                        carCat = f.optInt("filter-categoryBits", carCat);
-                    }
-                    if ("frontWheel".equals(name) && f.has("filter-maskBits")) {
-                        wheelMask = f.optInt("filter-maskBits", wheelMask);
-                    }
                     if ("frontWheel".equals(name) || "rearWheel".equals(name)) {
-                        f.put("friction", 4.2);
+                        if (f.has("filter-categoryBits")) armCat = f.optInt("filter-categoryBits", armCat);
+                        if (f.has("filter-maskBits")) armMask = f.optInt("filter-maskBits", armMask);
+                        f.put("friction", 4.8);
                         JSONObject circle = f.optJSONObject("circle");
                         if (circle != null) {
-                            circle.put("radius", circle.optDouble("radius", 0.5) * 1.25);
+                            circle.put("radius", circle.optDouble("radius", 0.5) * 1.30);
                         }
                     }
                 }
@@ -95,61 +93,92 @@ public class VehicleModEngine {
         }
         if (chassisIdx < 0) return;
 
-        int armCat = 16;
-        int armMask = wheelMask & (~carCat) & (~armCat) & 0xFFFF;
-        if (armMask == 0) armMask = 1;
-
+        // Boost JCB wheel drive power & sturdy suspension
         for (int i = 0; i < joints.length(); i++) {
             JSONObject j = joints.getJSONObject(i);
             if ("wheel".equals(j.optString("type"))) {
-                j.put("maxMotorTorque", 9500.0);
-                j.put("springFrequency", 4.6);
-                j.put("springDampingRatio", 0.78);
+                j.put("maxMotorTorque", 16000.0);
+                j.put("springFrequency", 4.8);
+                j.put("springDampingRatio", 0.80);
             }
         }
 
+        // Hide original brown station-wagon chassis (keep entry so C++ "-chassis" lookup never crashes!)
+        // Scale tire sprites 1:1 with physics wheels
         for (int i = 0; i < images.length(); i++) {
             JSONObject im = images.getJSONObject(i);
-            String fn = im.optString("file", "").toLowerCase(Locale.US);
-            if (fn.contains("chassis")) {
-                im.put("file", "Resources/stages/doubleroad/digger_body.png");
-                im.put("scale", im.optDouble("scale", 2.0) * 1.18);
-            } else if (fn.contains("tire")) {
-                im.put("scale", im.optDouble("scale", 1.0) * 1.25);
+            String imName = im.optString("name", "").toLowerCase(Locale.US);
+            if (imName.contains("-chassis")) {
+                im.put("opacity", 0.0);
+                im.put("scale", 0.001);
+            } else if (imName.contains("-tire")) {
+                im.put("scale", im.optDouble("scale", 1.08) * 1.30);
+                im.put("renderOrder", 3);
             }
         }
 
+        // Attach real Yellow JCB Cab sprite ("stages/doubleroad/digger_body" -> assets/stages/doubleroad/digger_body.png)
+        // Flipped horizontally so JCB faces RIGHT (driving direction)!
+        images.put(makeImage(
+                "stages/doubleroad/digger_body",
+                chassisIdx,
+                "Resources/stages/doubleroad/digger_body.png",
+                0.25, 0.72,
+                new double[]{-2.2, 2.7, 2.7, -2.2},
+                new double[]{-0.8, -0.8, 2.2, 2.2},
+                true, 2, 2.95));
+
+        // 1. Front Hydraulic Boom (with REQUIRED customProperties: useInGame=true!)
         int boomIdx = bodies.length();
-        double boomX = cx + 2.1, boomY = cy + 0.55;
-        bodies.put(makeBoxBody("jcbBoom", boomX, boomY, 0.15, 0.22, 0.18,
-                new double[]{-1.2, 1.2, 1.2, -1.2}, new double[]{-0.18, -0.18, 0.18, 0.18},
-                armCat, armMask, 2.2, 0.1));
+        double boomX = cx + 2.95, boomY = cy + 0.55;
+        bodies.put(makeInGameBoxBody("jcbBoom", boomX, boomY, 0.12, 0.22, 0.18,
+                new double[]{-1.15, 1.15, 1.15, -1.15}, new double[]{-0.20, -0.20, 0.20, 0.20},
+                armCat, armMask, 2.4, 0.08));
 
+        // 2. Front Motorized Unstuck Bucket / Claw (with REQUIRED useInGame=true!)
         int bucketIdx = bodies.length();
-        double buckX = boomX + 1.35, buckY = boomY - 0.15;
-        bodies.put(makeBoxBody("jcbBucket", buckX, buckY, 0.0, 0.18, 0.12,
-                new double[]{-0.55, 0.65, 0.55, -0.45}, new double[]{-0.45, -0.35, 0.35, 0.45},
-                armCat, armMask, 3.8, 0.1));
+        double buckX = boomX + 1.45, buckY = boomY - 0.10;
+        bodies.put(makeInGameBoxBody("jcbBucket", buckX, buckY, 0.0, 0.18, 0.12,
+                new double[]{-0.55, 0.65, 0.55, -0.45}, new double[]{-0.48, -0.38, 0.38, 0.48},
+                armCat, armMask, 4.2, 0.08));
 
+        // 3. Rear Self-Righting Hydraulic Unstuck Arm (sweeps & flips JCB back upright whenever flipped/wedged!)
         int rearArmIdx = bodies.length();
-        double rarmX = cx - 1.55, rarmY = cy + 0.65;
-        bodies.put(makeBoxBody("jcbUnstuckArm", rarmX, rarmY, 0.0, 0.18, 0.16,
-                new double[]{-1.45, 0.35, 0.35, -1.45}, new double[]{-0.16, -0.16, 0.16, 0.16},
-                armCat, armMask, 3.5, 0.15));
+        double rarmX = cx - 1.85, rarmY = cy + 0.65;
+        bodies.put(makeInGameBoxBody("jcbUnstuckArm", rarmX, rarmY, 0.0, 0.20, 0.16,
+                new double[]{-1.55, 0.35, 0.35, -1.55}, new double[]{-0.18, -0.18, 0.18, 0.18},
+                armCat, armMask, 3.8, 0.12));
 
-        joints.put(makeRevoluteJoint("jcbBoomJoint", chassisIdx, boomIdx, 1.15, 0.55, -1.05, 0.0,
-                true, -0.55, 0.85, true, -1.5, 750.0));
-        joints.put(makeRevoluteJoint("jcbBucketMotorJoint", boomIdx, bucketIdx, 1.15, 0.0, -0.35, 0.1,
-                false, 0, 0, true, -3.6, 950.0));
-        joints.put(makeRevoluteJoint("jcbUnstuckMotorJoint", chassisIdx, rearArmIdx, -1.25, 0.65, 0.25, 0.0,
-                false, 0, 0, true, -3.0, 1400.0));
+        // Motorized Revolute Joints
+        joints.put(makeRevoluteJoint("jcbBoomJoint", chassisIdx, boomIdx, 1.85, 0.55, -1.10, 0.0,
+                true, -0.50, 0.70, true, -1.6, 950.0));
+        joints.put(makeRevoluteJoint("jcbBucketMotorJoint", boomIdx, bucketIdx, 1.10, 0.0, -0.35, 0.10,
+                false, 0, 0, true, -4.0, 1200.0));
+        joints.put(makeRevoluteJoint("jcbUnstuckMotorJoint", chassisIdx, rearArmIdx, -1.55, 0.65, 0.30, 0.0,
+                false, 0, 0, true, -3.2, 1800.0));
 
-        images.put(makeImage("img_jcb_boom", boomIdx, "Resources/stages/doubleroad/digger_shaftBase.png",
-                0.0, 0.0, new double[]{-1.3, 1.3, 1.3, -1.3}, new double[]{-0.45, -0.45, 0.45, 0.45}, false, 6, 1.1));
-        images.put(makeImage("img_jcb_bucket", bucketIdx, "Resources/stages/doubleroad/digger_bucket.png",
-                0.1, 0.0, new double[]{-0.6, 0.7, 0.7, -0.6}, new double[]{-0.55, -0.55, 0.55, 0.55}, false, 7, 1.0));
-        images.put(makeImage("img_jcb_unstuck", rearArmIdx, "Resources/stages/doubleroad/digger_shaft.png",
-                -0.5, 0.0, new double[]{-1.45, 0.4, 0.4, -1.45}, new double[]{-0.4, -0.4, 0.4, 0.4}, true, 6, 1.0));
+        // Attach real JCB Arm & Bucket sprites using exact Cocos2d-x asset relative names (loader appends .png!)
+        images.put(makeImage(
+                "stages/doubleroad/digger_shaftBase",
+                boomIdx,
+                "Resources/stages/doubleroad/digger_shaftBase.png",
+                0.0, 0.0,
+                new double[]{-1.3, 1.3, 1.3, -1.3}, new double[]{-0.55, -0.55, 0.55, 0.55},
+                true, 4, 1.35));
+        images.put(makeImage(
+                "stages/doubleroad/digger_bucket",
+                bucketIdx,
+                "Resources/stages/doubleroad/digger_bucket.png",
+                0.1, 0.0,
+                new double[]{-0.65, 0.75, 0.75, -0.65}, new double[]{-0.6, -0.6, 0.6, 0.6},
+                true, 5, 1.25));
+        images.put(makeImage(
+                "stages/doubleroad/digger_shaft",
+                rearArmIdx,
+                "Resources/stages/doubleroad/digger_shaft.png",
+                -0.6, 0.0,
+                new double[]{-1.6, 0.4, 0.4, -1.6}, new double[]{-0.45, -0.45, 0.45, 0.45},
+                false, 4, 1.25));
     }
 
     private static void buildHyperSpeedVehicle(
@@ -177,7 +206,7 @@ public class VehicleModEngine {
                     for (int k = 0; k < fix.length(); k++) {
                         JSONObject f = fix.getJSONObject(k);
                         f.put("friction", gripFriction);
-                        f.put("restitution", 0.03);
+                        f.put("restitution", 0.02);
                         JSONObject circle = f.optJSONObject("circle");
                         if (circle != null) {
                             circle.put("radius", circle.optDouble("radius", 0.45) * wheelPhysicsScale);
@@ -186,7 +215,7 @@ public class VehicleModEngine {
                 }
             } else if ("chassis".equals(bn)) {
                 if (b.has("massData-mass")) b.put("massData-mass", b.optDouble("massData-mass", 1.2) * massMult);
-                if (b.has("massData-I")) b.put("massData-I", b.optDouble("massData-I", 0.5) * 0.55);
+                if (b.has("massData-I")) b.put("massData-I", b.optDouble("massData-I", 0.5) * 0.48);
                 JSONObject com = b.optJSONObject("massData-center");
                 if (com == null) {
                     com = new JSONObject();
@@ -203,23 +232,25 @@ public class VehicleModEngine {
             JSONObject j = joints.getJSONObject(i);
             if ("wheel".equals(j.optString("type"))) {
                 j.put("maxMotorTorque", maxTorque);
-                j.put("springFrequency", 6.2);
-                j.put("springDampingRatio", 0.90);
+                j.put("springFrequency", 6.5);
+                j.put("springDampingRatio", 0.92);
             }
         }
 
         if (images != null) {
             for (int i = 0; i < images.length(); i++) {
                 JSONObject im = images.getJSONObject(i);
-                if (im.optString("file", "").toLowerCase(Locale.US).contains("tire")) {
+                String imName = im.optString("name", "").toLowerCase(Locale.US);
+                String imFile = im.optString("file", "").toLowerCase(Locale.US);
+                if (imName.contains("tire") || imFile.contains("tire")) {
                     im.put("scale", im.optDouble("scale", 1.0) * wheelVisualScale);
                 }
             }
         }
     }
 
-    private static JSONObject makeBoxBody(String name, double x, double y, double angle, double mass, double inertia,
-                                          double[] vx, double[] vy, int cat, int mask, double friction, double rest) throws Exception {
+    private static JSONObject makeInGameBoxBody(String name, double x, double y, double angle, double mass, double inertia,
+                                                double[] vx, double[] vy, int cat, int mask, double friction, double rest) throws Exception {
         JSONObject polyVerts = new JSONObject();
         polyVerts.put("x", toJsonArray(vx));
         polyVerts.put("y", toJsonArray(vy));
@@ -242,10 +273,18 @@ public class VehicleModEngine {
         pos.put("x", x);
         pos.put("y", y);
 
+        // CRITICAL: HCR _model.json loader destroys every body missing customProperties -> useInGame=true!
+        JSONObject useInGameProp = new JSONObject();
+        useInGameProp.put("bool", true);
+        useInGameProp.put("name", "useInGame");
+        JSONArray customProps = new JSONArray();
+        customProps.put(useInGameProp);
+
         JSONObject body = new JSONObject();
         body.put("angle", angle);
         body.put("angularVelocity", 0);
         body.put("awake", true);
+        body.put("customProperties", customProps);
         body.put("fixture", fixArr);
         body.put("linearVelocity", 0);
         body.put("massData-I", inertia);
