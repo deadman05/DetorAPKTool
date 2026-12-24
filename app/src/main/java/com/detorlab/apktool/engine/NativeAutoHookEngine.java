@@ -257,12 +257,8 @@ public class NativeAutoHookEngine {
                 "Free Gems Check Bypass (NOT ENOUGH GEMS)", "Always Succeed (B 0x3F70F8)", CAT_IMPORTANT, true);
 
         hits += tryAddVerifiedHook(out, libPath, data, buf,
-                0x62890CL, 0xA9BE7BFD, ElfArm64Patcher.parseHexBytes("C0 03 5F D6"),
-                "No Flip Freeze — Block Neck Break & Control Lock", "RET (skip onDriverHeadHit)", CAT_IMPORTANT, true);
-
-        hits += tryAddVerifiedHook(out, libPath, data, buf,
-                0x4B47F0L, 0xAA0003E8, ElfArm64Patcher.parseHexBytes("00 00 80 52 C0 03 5F D6"),
-                "No Flip Freeze — Block setDriverDead()", "Return False (keep gas/brake live)", CAT_IMPORTANT, true);
+                0x628A24L, 0x360002E0, ElfArm64Patcher.parseHexBytes("17 00 00 14"),
+                "No Flip Freeze — Skip Head-Hit Death Lock", "Always Skip (B 0x628A80)", CAT_IMPORTANT, true);
 
         hits += tryAddVerifiedHook(out, libPath, data, buf,
                 0x628A7CL, 0x3905A268, ElfArm64Patcher.parseHexBytes("1F 20 03 D5"),

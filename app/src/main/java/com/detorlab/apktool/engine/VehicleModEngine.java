@@ -32,11 +32,11 @@ public class VehicleModEngine {
             if (l.equals("assets/vehicles/badcar_model.json")) {
                 buildJcbExcavator(root);
             } else if (l.equals("assets/vehicles/boringcar_model.json")) {
-                buildHyperSpeedVehicle(root, 1.85, 1.45, 18000.0, 5.5, 0.48, -0.45);
+                buildHyperSpeedVehicle(root, 1.48, 1.48, 22000.0, 5.5, 0.48, -0.35);
             } else if (l.equals("assets/vehicles/fastbike_model.json")) {
-                buildHyperSpeedVehicle(root, 1.80, 1.38, 22000.0, 5.5, 0.50, -0.40);
+                buildHyperSpeedVehicle(root, 1.42, 1.42, 26000.0, 5.5, 0.50, -0.32);
             } else if (l.equals("assets/vehicles/projectcar_model.json")) {
-                buildHyperSpeedVehicle(root, 1.75, 1.35, 18000.0, 5.2, 0.52, -0.40);
+                buildHyperSpeedVehicle(root, 1.42, 1.42, 22000.0, 5.2, 0.52, -0.32);
             } else {
                 return null;
             }
@@ -87,7 +87,7 @@ public class VehicleModEngine {
                         f.put("friction", 4.2);
                         JSONObject circle = f.optJSONObject("circle");
                         if (circle != null) {
-                            circle.put("radius", circle.optDouble("radius", 0.5) * 1.32);
+                            circle.put("radius", circle.optDouble("radius", 0.5) * 1.25);
                         }
                     }
                 }

@@ -39,6 +39,8 @@ public final class SigKillHook {
 
     private static final String ONESHOT_PREFS = "detor_oneshot_grants_v1";
     private static final HashSet<String> sGrantedKeys = new HashSet<String>();
+    private static int sPendingShopCoins = 0;
+    private static int sPendingShopGems = 0;
 
     private SigKillHook() {}
 
@@ -131,19 +133,42 @@ public final class SigKillHook {
         return true;
     }
 
+    private static synchronized int consumePendingForKey(String key) {
+        String kl = (key != null) ? key.toLowerCase(Locale.US) : "";
+        if (kl.contains("coin") && sPendingShopCoins > 0) {
+            int out = sPendingShopCoins;
+            sPendingShopCoins = 0;
+            return out;
+        }
+        if ((kl.contains("gem") || kl.contains("diamond")) && sPendingShopGems > 0) {
+            int out = sPendingShopGems;
+            sPendingShopGems = 0;
+            return out;
+        }
+        return 0;
+    }
+
     public static int grantOnceInt(String key, int value) {
+        int pending = consumePendingForKey(key);
+        if (pending > 0) return pending;
         return claimOnce(key) ? value : 0;
     }
 
     public static long grantOnceLong(String key, long value) {
+        int pending = consumePendingForKey(key);
+        if (pending > 0) return (long) pending;
         return claimOnce(key) ? value : 0L;
     }
 
     public static float grantOnceFloat(String key, float value) {
+        int pending = consumePendingForKey(key);
+        if (pending > 0) return (float) pending;
         return claimOnce(key) ? value : 0.0f;
     }
 
     public static double grantOnceDouble(String key, double value) {
+        int pending = consumePendingForKey(key);
+        if (pending > 0) return (double) pending;
         return claimOnce(key) ? value : 0.0d;
     }
 
@@ -163,15 +188,24 @@ public final class SigKillHook {
                 || s.contains("mega") || s.contains("super") || s.contains("offer") || s.contains("deal");
         boolean wantsCoins = !wantsGems || wantsBundle || s.contains("coin");
 
-        boolean credited = false;
+        // Queue into SigKillHook pending bridge so hooked getIAPCoins()/getIAPGems() immediately delivers it to C++!
+        synchronized (SigKillHook.class) {
+            if (wantsCoins) {
+                sPendingShopCoins = coinsToGive;
+            }
+            if (wantsGems || wantsBundle) {
+                sPendingShopGems = gemsToGive;
+            }
+        }
+        boolean credited = true;
         if (ctx != null) {
             try {
                 Class<?> storeCls = Class.forName("com.fingersoft.game.InAppPurchaseStore");
                 if (wantsCoins) {
-                    credited |= invokeStoreGrant(storeCls, "addCoins", ctx, coinsToGive);
+                    invokeStoreGrant(storeCls, "addCoins", ctx, coinsToGive);
                 }
                 if (wantsGems || wantsBundle) {
-                    credited |= invokeStoreGrant(storeCls, "addGems", ctx, gemsToGive);
+                    invokeStoreGrant(storeCls, "addGems", ctx, gemsToGive);
                 }
             } catch (Throwable ignored) {}
         }
