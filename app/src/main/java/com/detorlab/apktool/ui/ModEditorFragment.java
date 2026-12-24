@@ -1239,8 +1239,6 @@ public class ModEditorFragment extends Fragment {
                     opts.zeroAssetPrices = modCoins;
                     opts.boostAssetRewards = modCoins;
                     opts.boostPlayerAssetHealth = modGod;
-                opts.enableBuiltInVehicles = builtInVehicles;
-                opts.enableGyroControls = optionalGyro;
                     opts.customCoinValue = coinVal;
                     opts.customHealthValue = hpVal;
                     opts.customToastMsg = brandToast.isEmpty() ? null : brandToast;
