@@ -99,7 +99,7 @@ public class ModEditorFragment extends Fragment {
                 if (uri == null || getContext() == null) return;
                 executor.execute(() -> {
                     try {
-                        File copied = FileHelper.copyUriToCache(requireContext(), uri);
+                        File copied = FileHelper.copyUriToCache(requireContext(), uri, "hookpack.json");
                         String json = new String(readFileAllBytes(copied), StandardCharsets.UTF_8);
                         int count = CustomHookStore.importPackJson(requireContext(), json);
                         runOnUi(() -> {
@@ -572,6 +572,8 @@ public class ModEditorFragment extends Fragment {
             Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
             return;
         }
+        final boolean autoNative1Click = cbAutoNative1Click != null && cbAutoNative1Click.isChecked();
+        final boolean quickClone1Click = cbQuickClone1Click != null && cbQuickClone1Click.isChecked();
         if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
             Toast.makeText(getContext(), "Kam se kam 1 mod button ON karein", Toast.LENGTH_SHORT).show();
             return;
@@ -580,8 +582,6 @@ public class ModEditorFragment extends Fragment {
         int coinVal = parsePositiveInt(etCustomCoinsVal.getText().toString(), 9999999);
         int hpVal = parsePositiveInt(etCustomHpVal.getText().toString(), 999999);
         String brandToast = etBrandToast.getText().toString().trim();
-        final boolean quickClone1Click = cbQuickClone1Click != null && cbQuickClone1Click.isChecked();
-        final boolean autoNative1Click = cbAutoNative1Click != null && cbAutoNative1Click.isChecked();
 
         btnBuildModdedApk.setEnabled(false);
         btnBuildEditedApk.setEnabled(false);
@@ -1520,7 +1520,7 @@ public class ModEditorFragment extends Fragment {
         }
         nativePatchQueue.clear();
         nativePatchQueue.addAll(merged);
-        updateNativeQueueUi();
+        refreshNativeQueueUi();
     }
 
     private void openAutoNativeHookPickerDialog() {
