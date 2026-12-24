@@ -537,33 +537,40 @@ public class ModEditorFragment extends Fragment {
             Toast.makeText(getContext(), "Pehle 'Scan Hooks' tap karein", Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] labels = new String[lastModScan.dexCandidates.size()];
-        boolean[] checked = new boolean[lastModScan.dexCandidates.size()];
-        for (int i = 0; i < lastModScan.dexCandidates.size(); i++) {
-            labels[i] = lastModScan.dexCandidates.get(i).shortLabel;
-            checked[i] = lastModScan.dexCandidates.get(i).selected;
+        List<HookPickerDialog.HookItem> items = new ArrayList<>();
+        for (SmartModScanner.ModCandidate c : lastModScan.dexCandidates) {
+            String tag = SmartModScanner.CAT_COINS.equals(c.category) || SmartModScanner.CAT_FREE_SHOP.equals(c.category)
+                    ? "COINS" : (SmartModScanner.CAT_PRO.equals(c.category) ? "PRO"
+                    : (SmartModScanner.CAT_AMMO_FUEL.equals(c.category) ? "FUEL" : "GOD"));
+            items.add(new HookPickerDialog.HookItem(tag, c.category, c.shortLabel, c.modAction, c.selected, c));
         }
-        new AlertDialog.Builder(requireContext())
-                .setTitle("Manual Hook Picker (Billing Traps Already Removed)")
-                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
-                    lastModScan.dexCandidates.get(which).selected = isChecked;
-                    userCustomizedManualHooks = true;
-                })
-                .setPositiveButton("Apply", (d, w) -> renderModScanResult(lastModScan))
-                .setNeutralButton("God Only", (d, w) -> {
-                    userCustomizedManualHooks = true;
-                    for (SmartModScanner.ModCandidate c : lastModScan.dexCandidates) {
-                        c.selected = SmartModScanner.CAT_GOD_PLAYER.equals(c.category)
+        HookPickerDialog.show(
+                requireContext(),
+                "Manual DEX Hooks",
+                "Billing traps already filtered • Tap cards to toggle",
+                items,
+                "God Only",
+                (dlg, all, refresh) -> {
+                    for (HookPickerDialog.HookItem hi : all) {
+                        SmartModScanner.ModCandidate c = (SmartModScanner.ModCandidate) hi.payload;
+                        hi.selected = SmartModScanner.CAT_GOD_PLAYER.equals(c.category)
                                 || SmartModScanner.CAT_GOD_GUARDED.equals(c.category);
                     }
-                    renderModScanResult(lastModScan);
-                })
-                .setNegativeButton("Clear All", (d, w) -> {
+                    refresh.run();
+                },
+                "Clear All",
+                (dlg, all, refresh) -> {
+                    for (HookPickerDialog.HookItem hi : all) hi.selected = false;
+                    refresh.run();
+                },
+                (dlg, all, refresh) -> {
                     userCustomizedManualHooks = true;
-                    for (SmartModScanner.ModCandidate c : lastModScan.dexCandidates) c.selected = false;
+                    for (HookPickerDialog.HookItem hi : all) {
+                        ((SmartModScanner.ModCandidate) hi.payload).selected = hi.selected;
+                    }
                     renderModScanResult(lastModScan);
-                })
-                .show();
+                }
+        );
     }
 
     private void buildOneClickModApk() {
@@ -1289,24 +1296,30 @@ public class ModEditorFragment extends Fragment {
             Toast.makeText(getContext(), "Is APK mein koi selectable IAP/Coin hook nahi mila", Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] labels = new String[lastModScan.iapCandidates.size()];
-        boolean[] checked = new boolean[lastModScan.iapCandidates.size()];
-        for (int i = 0; i < lastModScan.iapCandidates.size(); i++) {
-            labels[i] = lastModScan.iapCandidates.get(i).shortLabel;
-            checked[i] = lastModScan.iapCandidates.get(i).selected;
+        List<HookPickerDialog.HookItem> items = new ArrayList<>();
+        for (SmartModScanner.ModCandidate c : lastModScan.iapCandidates) {
+            items.add(new HookPickerDialog.HookItem("IAP", c.category, c.shortLabel, c.modAction, c.selected, c));
         }
-        new AlertDialog.Builder(requireContext())
-                .setTitle("Filtered IAP / Billing Hooks (Pick 1-2 Carefully!)")
-                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
-                    lastModScan.iapCandidates.get(which).selected = isChecked;
+        HookPickerDialog.show(
+                requireContext(),
+                "Filtered IAP / Coin Hooks",
+                "Pick 1-2 carefully to avoid popup loops",
+                items,
+                "Clear IAP",
+                (dlg, all, refresh) -> {
+                    for (HookPickerDialog.HookItem hi : all) hi.selected = false;
+                    refresh.run();
+                },
+                null,
+                null,
+                (dlg, all, refresh) -> {
                     userCustomizedManualHooks = true;
-                })
-                .setPositiveButton("Apply", (d, w) -> renderModScanResult(lastModScan))
-                .setNegativeButton("Clear IAP", (d, w) -> {
-                    for (SmartModScanner.ModCandidate ic : lastModScan.iapCandidates) ic.selected = false;
+                    for (HookPickerDialog.HookItem hi : all) {
+                        ((SmartModScanner.ModCandidate) hi.payload).selected = hi.selected;
+                    }
                     renderModScanResult(lastModScan);
-                })
-                .show();
+                }
+        );
     }
 
     private void openArm64XrefPrompt() {
@@ -1534,31 +1547,45 @@ public class ModEditorFragment extends Fragment {
                     .show();
             return;
         }
-        String[] labels = new String[lastAutoNativeReport.hooks.size()];
-        boolean[] checked = new boolean[lastAutoNativeReport.hooks.size()];
-        for (int i = 0; i < lastAutoNativeReport.hooks.size(); i++) {
-            labels[i] = lastAutoNativeReport.hooks.get(i).displayLine();
-            checked[i] = lastAutoNativeReport.hooks.get(i).selected;
+        List<HookPickerDialog.HookItem> items = new ArrayList<>();
+        for (NativeAutoHookEngine.AutoNativeHook h : lastAutoNativeReport.hooks) {
+            String tag = NativeAutoHookEngine.CAT_IMPORTANT.equals(h.category) ? "AUTO"
+                    : (NativeAutoHookEngine.CAT_CUSTOM.equals(h.category) ? "CUSTOM" : "EXTRA");
+            String shortLib = h.libPath.contains("/") ? h.libPath.substring(h.libPath.lastIndexOf('/') + 1) : h.libPath;
+            String header = String.format(Locale.US, "%s @ 0x%X", shortLib, h.fileOffset);
+            items.add(new HookPickerDialog.HookItem(tag, header, h.title, h.detail, h.selected, h));
         }
-        new AlertDialog.Builder(requireContext())
-                .setTitle("Auto [IMPORTANT] / [EXTRA] / [CUSTOM] Hooks")
-                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
-                    lastAutoNativeReport.hooks.get(which).selected = isChecked;
+        HookPickerDialog.show(
+                requireContext(),
+                "Native ARM64 Hooks",
+                "Auto: " + lastAutoNativeReport.importantCount
+                        + " • Extra: " + lastAutoNativeReport.extraCount
+                        + " • Custom: " + lastAutoNativeReport.customCount,
+                items,
+                "+ Add Custom",
+                (dlg, all, refresh) -> {
+                    dlg.dismiss();
+                    openAddCustomHookDialog();
+                },
+                "Toggle All",
+                (dlg, all, refresh) -> {
+                    boolean anyUnchecked = false;
+                    for (HookPickerDialog.HookItem hi : all) {
+                        if (!hi.selected) { anyUnchecked = true; break; }
+                    }
+                    for (HookPickerDialog.HookItem hi : all) hi.selected = anyUnchecked;
+                    refresh.run();
+                },
+                (dlg, all, refresh) -> {
                     userCustomizedNativeHooks = true;
-                })
-                .setPositiveButton("Apply Hooks", (d, w) -> {
+                    for (HookPickerDialog.HookItem hi : all) {
+                        ((NativeAutoHookEngine.AutoNativeHook) hi.payload).selected = hi.selected;
+                    }
                     syncSelectedAutoHooksToQueue();
                     updateAutoNativeSummaryUi();
                     appendConsole("[AutoNative] Queue updated -> " + nativePatchQueue.size() + " native patch(es) active.");
-                })
-                .setNeutralButton("+ Add Custom", (d, w) -> openAddCustomHookDialog())
-                .setNegativeButton("Select All Extra", (d, w) -> {
-                    for (NativeAutoHookEngine.AutoNativeHook h : lastAutoNativeReport.hooks) h.selected = true;
-                    userCustomizedNativeHooks = true;
-                    syncSelectedAutoHooksToQueue();
-                    updateAutoNativeSummaryUi();
-                })
-                .show();
+                }
+        );
     }
 
     private void saveCurrentManualHookToStore() {
