@@ -47,13 +47,11 @@ public class SigKillInjector {
             String origSigBase64,
             String origAppClassName,
             String customToastMsg,
-            boolean enableGyroControls,
             File outDexFile
     ) throws Exception {
         final String safePkg = targetPkgName != null ? targetPkgName : "";
         final String safeSig = origSigBase64 != null ? origSigBase64 : "";
         final String safeToast = customToastMsg != null ? customToastMsg.trim() : "";
-        final String safeGyro = enableGyroControls ? "ON" : "OFF";
         final String customSuperDesc = toDescriptorIfCustom(origAppClassName);
 
         DexBackedDexFile templateDex;
@@ -102,7 +100,7 @@ public class SigKillInjector {
                             Reference ref = ((ReferenceInstruction) instruction).getReference();
                             if (ref instanceof StringReference) {
                                 String s = ((StringReference) ref).getString();
-                                String rep = replacePlaceholder(s, safePkg, safeSig, safeToast, safeGyro);
+                                String rep = replacePlaceholder(s, safePkg, safeSig, safeToast);
                                 if (rep != null) {
                                     if (instruction instanceof Instruction21c) {
                                         Instruction21c i21 = (Instruction21c) instruction;
@@ -130,7 +128,7 @@ public class SigKillInjector {
                     public EncodedValue rewrite(EncodedValue value) {
                         if (value instanceof StringEncodedValue) {
                             String s = ((StringEncodedValue) value).getValue();
-                            String rep = replacePlaceholder(s, safePkg, safeSig, safeToast, safeGyro);
+                            String rep = replacePlaceholder(s, safePkg, safeSig, safeToast);
                             if (rep != null) return new ImmutableStringEncodedValue(rep);
                         }
                         return super.rewrite(value);
@@ -151,11 +149,10 @@ public class SigKillInjector {
         return "L" + c.replace('.', '/') + ";";
     }
 
-    private static String replacePlaceholder(String s, String pkg, String sigB64, String toast, String gyroMode) {
+    private static String replacePlaceholder(String s, String pkg, String sigB64, String toast) {
         if ("__DETOR_PKG_NAME__".equals(s)) return pkg;
         if ("__DETOR_ORIG_SIG_B64__".equals(s)) return sigB64;
         if ("__DETOR_TOAST_MSG__".equals(s)) return toast;
-        if ("__DETOR_GYRO_MODE__".equals(s)) return gyroMode;
         return null;
     }
 }

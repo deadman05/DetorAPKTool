@@ -285,7 +285,7 @@ public class NativeAutoHookEngine {
 
     private static int analyzeStrippedArm64ByXref(String libPath, byte[] data, Map<String, AutoNativeHook> out) {
         int hits = 0;
-        String keywords = "not enough gems,not enough coins,insufficient coins,insufficient gems,insufficient funds,need more coins,driver down,out of fuel,out_of_fuel";
+        String keywords = "not enough gems,not enough coins,insufficient coins,insufficient gems,insufficient funds,need more coins,isvip,ispro,ispremium,showad,loadad,godmode,cooldown,ammo,damage,speed,driver down,out of fuel,out_of_fuel";
         List<ElfArm64Patcher.StringXrefHit> xrefs = ElfArm64Patcher.scanStringXrefs(libPath, data, keywords);
         if (xrefs.isEmpty()) return 0;
 

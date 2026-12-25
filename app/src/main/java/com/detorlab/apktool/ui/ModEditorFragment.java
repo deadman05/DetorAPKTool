@@ -26,6 +26,8 @@ import com.detorlab.apktool.engine.ApkDiffEngine;
 import com.detorlab.apktool.engine.ApkRepackerSigner;
 import com.detorlab.apktool.engine.ApkScanner;
 import com.detorlab.apktool.engine.DexAdPatcher;
+import com.detorlab.apktool.engine.DexBrowserEngine;
+import com.detorlab.apktool.engine.Il2cppDumpParser;
 import com.detorlab.apktool.engine.CustomHookStore;
 import com.detorlab.apktool.engine.ElfArm64Patcher;
 import com.detorlab.apktool.engine.NativeAutoHookEngine;
@@ -65,7 +67,13 @@ public class ModEditorFragment extends Fragment {
     private TextView tvNativeTarget, tvNativeQueueSummary, tvAssetEditorSummary;
     private EditText etNativeOffset, etNativeCustomHex;
     private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk, btnSelectIapHooksDialog, btnPickAutoNativeHooks1Click;
-    private CheckBox cbAutoNative1Click, cbBuiltInVehicles1Click, cbOptionalGyro1Click, cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
+    private CheckBox cbAutoNative1Click, cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
+    private CheckBox cbEditorDebuggable, cbEditorAllowBackup, cbEditorFlagSecure, cbEditorInclude1Click;
+    private final Map<String, String> manualDexMethodMods = new LinkedHashMap<>();
+    private final Map<String, String> manualDexMethodValues = new LinkedHashMap<>();
+    private final Set<String> excludedAdSdkPrefixes = new HashSet<>();
+    private final Set<String> customBlockedAdHosts = new HashSet<>();
+    private List<Il2cppDumpParser.DumpMethod> loadedDumpMethods = new ArrayList<>();
     private NativeAutoHookEngine.AutoScanReport lastAutoNativeReport;
     private File lastAutoNativeFile;
     private boolean userCustomizedNativeHooks = false;
@@ -111,6 +119,35 @@ public class ModEditorFragment extends Fragment {
                         runOnUi(() -> Toast.makeText(getContext(), "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
                     }
                 });
+            });
+
+    private final ActivityResultLauncher<String[]> dumpCsPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null) return;
+                try {
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    try (java.io.InputStream is = requireContext().getContentResolver().openInputStream(uri)) {
+                        if (is == null) throw new java.io.IOException("Cannot open dump.cs");
+                        byte[] buf = new byte[65536];
+                        int len;
+                        while ((len = is.read(buf)) > 0) bos.write(buf, 0, len);
+                    }
+                    final String text = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                    executor.execute(() -> {
+                        List<Il2cppDumpParser.DumpMethod> parsed = Il2cppDumpParser.parse(text);
+                        runOnUi(() -> {
+                            loadedDumpMethods = parsed;
+                            appendConsole("[dump.cs] Parsed " + parsed.size() + " Unity IL2CPP method offset(s)!");
+                            if (parsed.isEmpty()) {
+                                Toast.makeText(getContext(), "No RVA/Offset lines found in file", Toast.LENGTH_LONG).show();
+                            } else {
+                                openDumpCsSearchDialog();
+                            }
+                        });
+                    });
+                } catch (Exception e) {
+                    Toast.makeText(getContext(), "dump.cs read error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
             });
 
     private final ActivityResultLauncher<String[]> replaceAssetPicker =
@@ -278,8 +315,10 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk = v.findViewById(R.id.btnBuildNativeApk);
         btnSelectIapHooksDialog = v.findViewById(R.id.btnSelectIapHooksDialog);
         cbAutoNative1Click = v.findViewById(R.id.cbAutoNative1Click);
-        cbBuiltInVehicles1Click = v.findViewById(R.id.cbBuiltInVehicles1Click);
-        cbOptionalGyro1Click = v.findViewById(R.id.cbOptionalGyro1Click);
+        cbEditorDebuggable = v.findViewById(R.id.cbEditorDebuggable);
+        cbEditorAllowBackup = v.findViewById(R.id.cbEditorAllowBackup);
+        cbEditorFlagSecure = v.findViewById(R.id.cbEditorFlagSecure);
+        cbEditorInclude1Click = v.findViewById(R.id.cbEditorInclude1Click);
         btnPickAutoNativeHooks1Click = v.findViewById(R.id.btnPickAutoNativeHooks1Click);
         cbQuickClone1Click = v.findViewById(R.id.cbQuickClone1Click);
         cbNativeInclude1Click = v.findViewById(R.id.cbNativeInclude1Click);
@@ -353,6 +392,15 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setOnClickListener(view -> buildNativeAndAssetPatchedApk());
         btnSelectIapHooksDialog.setOnClickListener(view -> openSelectIapHooksDialog());
         v.findViewById(R.id.btnXrefScanNative).setOnClickListener(view -> openArm64XrefPrompt());
+        v.findViewById(R.id.btnManualDexBrowser).setOnClickListener(view -> openManualDexBrowserDialog());
+        v.findViewById(R.id.btnManualAdConfig).setOnClickListener(view -> openManualAdConfigDialog());
+        v.findViewById(R.id.btnArm64AsmBuilder).setOnClickListener(view -> openArm64AsmBuilderDialog());
+        v.findViewById(R.id.btnImportDumpCs).setOnClickListener(view -> openImportDumpCsPrompt());
+        v.findViewById(R.id.btnManageNativeQueue).setOnClickListener(view -> openManageQueueDialog());
+        tvNativeQueueSummary.setOnClickListener(view -> openManageQueueDialog());
+        v.findViewById(R.id.btnPresetClone1).setOnClickListener(view -> applyQuickClonePreset(1));
+        v.findViewById(R.id.btnPresetClone2).setOnClickListener(view -> applyQuickClonePreset(2));
+        v.findViewById(R.id.btnPresetClone3).setOnClickListener(view -> applyQuickClonePreset(3));
         v.findViewById(R.id.btnDisasmOffset).setOnClickListener(view -> openDisasmCurrentOffset());
         btnPickAutoNativeHooks1Click.setOnClickListener(view -> runUniversalAutoNativeDiscovery(true));
         v.findViewById(R.id.btnAutoDiscoverNative).setOnClickListener(view -> runUniversalAutoNativeDiscovery(true));
@@ -591,10 +639,8 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         final boolean autoNative1Click = cbAutoNative1Click != null && cbAutoNative1Click.isChecked();
-        final boolean builtInVehicles = cbBuiltInVehicles1Click != null && cbBuiltInVehicles1Click.isChecked();
-        final boolean optionalGyro = cbOptionalGyro1Click != null && cbOptionalGyro1Click.isChecked();
         final boolean quickClone1Click = cbQuickClone1Click != null && cbQuickClone1Click.isChecked();
-        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && !builtInVehicles && !optionalGyro && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
+        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty() && manualDexMethodMods.isEmpty() && SharedApkState.getPendingEditCount() == 0) {
             Toast.makeText(getContext(), "Kam se kam 1 mod button ON karein", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -607,7 +653,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v4.4 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v5.0 Pro] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -634,8 +680,12 @@ public class ModEditorFragment extends Fragment {
                 opts.zeroAssetPrices = modCoins;
                 opts.boostAssetRewards = modCoins;
                 opts.boostPlayerAssetHealth = modGod;
-                opts.enableBuiltInVehicles = builtInVehicles;
-                opts.enableGyroControls = optionalGyro;
+                opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
+                opts.customBlockedAdHosts.addAll(customBlockedAdHosts);
+                opts.customMethodMods.putAll(manualDexMethodMods);
+                opts.customMethodReturnValues.putAll(manualDexMethodValues);
+                opts.customAssetOverrides.putAll(SharedApkState.getPendingFileOverrides());
+                opts.deletedEntryPaths.addAll(SharedApkState.getPendingFileDeletes());
                 opts.customCoinValue = coinVal;
                 opts.customHealthValue = hpVal;
                 opts.customToastMsg = brandToast.isEmpty() ? null : brandToast;
@@ -815,6 +865,38 @@ public class ModEditorFragment extends Fragment {
         if (customIconFile != null && customIconFile.exists()) opts.customIconPath = customIconFile.getAbsolutePath();
         opts.removePermissions.addAll(selectedRemovePerms);
         if (!strFind.isEmpty()) opts.customStringReplacements.put(strFind, strRep);
+        opts.forceDebuggable = cbEditorDebuggable != null && cbEditorDebuggable.isChecked();
+        opts.forceAllowBackup = cbEditorAllowBackup != null && cbEditorAllowBackup.isChecked();
+        opts.bypassFlagSecure = cbEditorFlagSecure != null && cbEditorFlagSecure.isChecked();
+        opts.customAssetOverrides.putAll(SharedApkState.getPendingFileOverrides());
+        opts.deletedEntryPaths.addAll(SharedApkState.getPendingFileDeletes());
+        if (cbEditorInclude1Click != null && cbEditorInclude1Click.isChecked()) {
+            opts.stubAdSdks = modNoAds;
+            opts.neutralizeAdUrls = modNoAds;
+            opts.disableManifestAds = modNoAds;
+            opts.removeTelegramPopups = modNoAds;
+            opts.bypassRootCheck = modBypass;
+            opts.disableForceUpdate = modBypass;
+            opts.zeroAssetPrices = modCoins;
+            opts.boostAssetRewards = modCoins;
+            opts.boostPlayerAssetHealth = modGod;
+            opts.customCoinValue = parsePositiveInt(etCustomCoinsVal.getText().toString(), 9999999);
+            opts.customHealthValue = parsePositiveInt(etCustomHpVal.getText().toString(), 999999);
+            opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
+            opts.customBlockedAdHosts.addAll(customBlockedAdHosts);
+            opts.customMethodMods.putAll(manualDexMethodMods);
+            opts.customMethodReturnValues.putAll(manualDexMethodValues);
+            opts.nativePatches.addAll(nativePatchQueue);
+            opts.customAssetOverrides.putAll(customAssetQueue);
+            if (lastModScan != null) {
+                for (SmartModScanner.ModCandidate c : lastModScan.dexCandidates) {
+                    if (c.selected) opts.customMethodMods.put(c.methodKey, c.modAction);
+                }
+                for (SmartModScanner.ModCandidate ic : lastModScan.iapCandidates) {
+                    if (ic.selected) opts.customMethodMods.put(ic.methodKey, ic.modAction);
+                }
+            }
+        }
 
         btnBuildModdedApk.setEnabled(false);
         btnBuildEditedApk.setEnabled(false);
@@ -1055,8 +1137,10 @@ public class ModEditorFragment extends Fragment {
 
     private void refreshNativeQueueUi() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Queued Native Patches: ").append(nativePatchQueue.size())
-                .append(" | Asset Overrides: ").append(customAssetQueue.size());
+        sb.append("Native Patches: ").append(nativePatchQueue.size())
+                .append(" | Assets: ").append(customAssetQueue.size() + SharedApkState.getPendingFileOverrides().size())
+                .append(" | Deletes: ").append(SharedApkState.getPendingFileDeletes().size())
+                .append(" (Tap to Manage)");
         for (int i = 0; i < nativePatchQueue.size(); i++) {
             sb.append("\n  ").append(i + 1).append(". ").append(nativePatchQueue.get(i).summary());
         }
@@ -1214,7 +1298,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[Unified v4.4] Building Universal APK -> Native:" + nativePatchQueue.size()
+        tvModConsole.setText("[Unified v5.0 Pro] Building Universal APK -> Native:" + nativePatchQueue.size()
                 + " | Assets:" + customAssetQueue.size()
                 + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
@@ -1227,8 +1311,12 @@ public class ModEditorFragment extends Fragment {
                 opts.nativePatches.addAll(nativePatchQueue);
                 opts.customAssetOverrides.putAll(customAssetQueue);
 
-                opts.enableBuiltInVehicles = cbBuiltInVehicles1Click != null && cbBuiltInVehicles1Click.isChecked();
-                opts.enableGyroControls = cbOptionalGyro1Click != null && cbOptionalGyro1Click.isChecked();
+                opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
+                opts.customBlockedAdHosts.addAll(customBlockedAdHosts);
+                opts.customMethodMods.putAll(manualDexMethodMods);
+                opts.customMethodReturnValues.putAll(manualDexMethodValues);
+                opts.customAssetOverrides.putAll(SharedApkState.getPendingFileOverrides());
+                opts.deletedEntryPaths.addAll(SharedApkState.getPendingFileDeletes());
                 if (mergeOneClick) {
                     opts.stubAdSdks = modNoAds;
                     opts.neutralizeAdUrls = modNoAds;
@@ -1501,7 +1589,7 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         progressModScan.setVisibility(View.VISIBLE);
-        appendConsole("[AutoNative v4.4] Auto-discovering Important, Extra & Custom ARM64 hooks...");
+        appendConsole("[AutoNative v5.0 Pro] Auto-discovering Important, Extra & Custom ARM64 hooks...");
         executor.execute(() -> {
             try {
                 if (lastNativeScan == null || !target.equals(lastAutoNativeFile)) {
@@ -1774,4 +1862,563 @@ public class ModEditorFragment extends Fragment {
         super.onDestroy();
         executor.shutdownNow();
     }
+
+    // ==================== v5.0 PRO: 1-TAP CLONE PRESETS ====================
+    private void applyQuickClonePreset(int cloneNum) {
+        String basePkg = SharedApkState.getCurrentPackageName();
+        if (basePkg == null || basePkg.trim().isEmpty()) {
+            basePkg = "com.app.target";
+        }
+        String cleanBase = basePkg.replaceAll("\\.detor\\d+$", "").replaceAll("\\.detormod$", "");
+        etNewPackageName.setText(cleanBase + ".detor" + cloneNum);
+        String curName = etNewAppName.getText().toString().trim();
+        if (curName.isEmpty()) {
+            String apkLabel = SharedApkState.getCurrentApkName() != null
+                    ? SharedApkState.getCurrentApkName().replace(".apk", "").replace(".apks", "").replace("_", " ")
+                    : "App";
+            if (apkLabel.length() > 18) apkLabel = apkLabel.substring(0, 18).trim();
+            etNewAppName.setText(apkLabel + " C" + cloneNum);
+        }
+        Toast.makeText(getContext(), "Clone " + cloneNum + " preset applied! (Authorities & permissions auto-renamed)", Toast.LENGTH_SHORT).show();
+    }
+
+    // ==================== v5.0 PRO: MANUAL AD SDK & CUSTOM HOST PICKER ====================
+    private void openManualAdConfigDialog() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        appendConsole("[AdConfig] Scanning present Ad SDKs in APK...");
+        executor.execute(() -> {
+            Set<String> present = DexBrowserEngine.detectPresentAdSdkLabels(
+                    requireContext(), target, SharedApkState.getCurrentSplitFiles());
+            runOnUi(() -> showManualAdConfigSheet(present));
+        });
+    }
+
+    private void showManualAdConfigSheet(Set<String> presentLabels) {
+        String[] labels = new String[DexAdPatcher.AD_SDK_GROUPS.length];
+        boolean[] checked = new boolean[DexAdPatcher.AD_SDK_GROUPS.length];
+        for (int i = 0; i < DexAdPatcher.AD_SDK_GROUPS.length; i++) {
+            String name = DexAdPatcher.AD_SDK_GROUPS[i][0];
+            String firstPrefix = DexAdPatcher.AD_SDK_GROUPS[i][1].split(",")[0].trim();
+            labels[i] = (presentLabels.contains(name) ? "[FOUND] " : "") + name;
+            checked[i] = !excludedAdSdkPrefixes.contains(firstPrefix);
+        }
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Manual Ad SDK Blocker (Checked = Block)")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("Apply SDKs", (d, w) -> {
+                    excludedAdSdkPrefixes.clear();
+                    int blockedCount = 0;
+                    for (int i = 0; i < DexAdPatcher.AD_SDK_GROUPS.length; i++) {
+                        if (checked[i]) {
+                            blockedCount++;
+                        } else {
+                            for (String p : DexAdPatcher.AD_SDK_GROUPS[i][1].split(",")) {
+                                excludedAdSdkPrefixes.add(p.trim());
+                            }
+                        }
+                    }
+                    appendConsole("[AdConfig] Blocking " + blockedCount + "/" + DexAdPatcher.AD_SDK_GROUPS.length
+                            + " Ad SDK groups | Custom Hosts: " + customBlockedAdHosts.size());
+                    Toast.makeText(getContext(), "Ad SDK rules updated!", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Custom Domains (" + customBlockedAdHosts.size() + ")", (d, w) -> openCustomAdHostsDialog())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openCustomAdHostsDialog() {
+        EditText et = new EditText(requireContext());
+        et.setHint("e.g. ads.mygame.com, track.sdk.io (comma-separated)");
+        StringBuilder existing = new StringBuilder();
+        for (String h : customBlockedAdHosts) {
+            if (existing.length() > 0) existing.append(", ");
+            existing.append(h);
+        }
+        et.setText(existing.toString());
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Custom Blocked Ad / Tracking Domains")
+                .setView(box)
+                .setPositiveButton("Save Domains", (d, w) -> {
+                    customBlockedAdHosts.clear();
+                    for (String part : et.getText().toString().split("[,\\n]")) {
+                        String clean = part.trim();
+                        if (!clean.isEmpty()) customBlockedAdHosts.add(clean);
+                    }
+                    appendConsole("[AdConfig] Custom blocked domains: " + customBlockedAdHosts.size());
+                    Toast.makeText(getContext(), "Saved " + customBlockedAdHosts.size() + " custom domain(s)", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ==================== v5.0 PRO: MANUAL DEX METHOD SEARCH & CUSTOM RETURN EDITOR ====================
+    private void openManualDexBrowserDialog() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 20, 48, 8);
+
+        TextView tvInfo = new TextView(requireContext());
+        tvInfo.setText("Active manual method overrides: " + manualDexMethodMods.size()
+                + "\nSearch any class or method across all DEX files (e.g. coin, gem, vip, isPro, showAd):");
+        tvInfo.setTextSize(11.5f);
+        box.addView(tvInfo);
+
+        EditText etQuery = new EditText(requireContext());
+        etQuery.setHint("Keyword (e.g. getCoins, isPremium, loadAd)");
+        etQuery.setSingleLine(true);
+        box.addView(etQuery, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Manual DEX Method Browser")
+                .setView(box)
+                .setPositiveButton("Search DEX", (d, w) -> {
+                    String q = etQuery.getText().toString().trim();
+                    if (q.length() < 2) {
+                        Toast.makeText(getContext(), "Kam se kam 2 letters daalein", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    appendConsole("[DexBrowser] Searching all DEX methods for '" + q + "'...");
+                    executor.execute(() -> {
+                        try {
+                            List<DexBrowserEngine.DexMethodEntry> results = DexBrowserEngine.searchMethods(
+                                    requireContext(), target, SharedApkState.getCurrentSplitFiles(), q, 300);
+                            runOnUi(() -> showDexSearchResultsDialog(q, results));
+                        } catch (Exception e) {
+                            runOnUi(() -> Toast.makeText(getContext(), "Search error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    });
+                })
+                .setNeutralButton("Active (" + manualDexMethodMods.size() + ")", (d, w) -> showActiveManualDexOverrides())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void showDexSearchResultsDialog(String query, List<DexBrowserEngine.DexMethodEntry> results) {
+        if (results.isEmpty()) {
+            Toast.makeText(getContext(), "No DEX methods matched: " + query, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] rows = new String[results.size()];
+        for (int i = 0; i < results.size(); i++) {
+            DexBrowserEngine.DexMethodEntry e = results.get(i);
+            String curAct = manualDexMethodMods.get(e.methodKey);
+            String badge = curAct != null ? ("[" + curAct + "] ") : "";
+            rows[i] = badge + e.displayTitle() + "\n" + e.displaySubtitle();
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("DEX Results (" + results.size() + ") — Tap To Hook")
+                .setItems(rows, (d, which) -> openChooseMethodOverrideDialog(results.get(which)))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void openChooseMethodOverrideDialog(DexBrowserEngine.DexMethodEntry entry) {
+        List<String> labels = new ArrayList<>();
+        List<String> actions = new ArrayList<>();
+        String rt = entry.returnType;
+
+        if ("Z".equals(rt)) {
+            labels.add("Return TRUE (1)"); actions.add(DexAdPatcher.MOD_RETURN_TRUE);
+            labels.add("Return FALSE (0)"); actions.add(DexAdPatcher.MOD_RETURN_FALSE);
+        } else if ("I".equals(rt) || "J".equals(rt) || "F".equals(rt) || "D".equals(rt)) {
+            labels.add("Return Custom Number (enter exact value)"); actions.add(DexAdPatcher.MOD_CUSTOM_NUMBER);
+            labels.add("One-Shot Currency Grant (grants once, no loop)"); actions.add(DexAdPatcher.MOD_ONESHOT_CURRENCY);
+            labels.add("Max Coins Value (" + etCustomCoinsVal.getText().toString().trim() + ")"); actions.add(DexAdPatcher.MOD_MAX_CURRENCY);
+        } else if ("V".equals(rt)) {
+            labels.add("Disable Method (RETURN_VOID / NOP)"); actions.add(DexAdPatcher.MOD_RETURN_VOID);
+            if (entry.paramCount == 1) {
+                labels.add("Free Shop Purchase Hook (if String SKU)"); actions.add(DexAdPatcher.MOD_FREE_SHOP_PURCHASE);
+            }
+        }
+        if (manualDexMethodMods.containsKey(entry.methodKey)) {
+            labels.add("Remove Override"); actions.add("REMOVE");
+        }
+        if (labels.isEmpty()) {
+            Toast.makeText(getContext(), "Return type " + rt + " cannot be stubbed safely with primitive value", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle(entry.displayTitle())
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    String act = actions.get(which);
+                    if ("REMOVE".equals(act)) {
+                        manualDexMethodMods.remove(entry.methodKey);
+                        manualDexMethodValues.remove(entry.methodKey);
+                        appendConsole("[DexManual] Removed: " + entry.displayTitle());
+                    } else if (DexAdPatcher.MOD_CUSTOM_NUMBER.equals(act)) {
+                        promptCustomMethodNumber(entry);
+                    } else {
+                        manualDexMethodMods.put(entry.methodKey, act);
+                        userCustomizedManualHooks = true;
+                        appendConsole("[DexManual+] " + act + " -> " + entry.displayTitle());
+                        Toast.makeText(getContext(), "Hooked: " + entry.methodName + " -> " + act, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private void promptCustomMethodNumber(DexBrowserEngine.DexMethodEntry entry) {
+        EditText et = new EditText(requireContext());
+        et.setHint("Exact number (e.g. 9999999 or 999.5 or 0)");
+        et.setText("9999999");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Custom Return Value (" + DexBrowserEngine.prettyType(entry.returnType) + ")")
+                .setView(box)
+                .setPositiveButton("Set Return", (d, w) -> {
+                    String v = et.getText().toString().trim();
+                    if (v.isEmpty()) return;
+                    manualDexMethodMods.put(entry.methodKey, DexAdPatcher.MOD_CUSTOM_NUMBER);
+                    manualDexMethodValues.put(entry.methodKey, v);
+                    userCustomizedManualHooks = true;
+                    appendConsole("[DexManual+] Return " + v + " -> " + entry.displayTitle());
+                    Toast.makeText(getContext(), "Set " + entry.methodName + "() => " + v, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showActiveManualDexOverrides() {
+        if (manualDexMethodMods.isEmpty()) {
+            Toast.makeText(getContext(), "Koi manual DEX override active nahi hai", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<String> keys = new ArrayList<>(manualDexMethodMods.keySet());
+        String[] rows = new String[keys.size()];
+        for (int i = 0; i < keys.size(); i++) {
+            String k = keys.get(i);
+            String a = manualDexMethodMods.get(k);
+            String v = manualDexMethodValues.get(k);
+            rows[i] = "[" + a + (v != null ? "=" + v : "") + "] " + k;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Active Manual DEX Hooks (Tap To Remove)")
+                .setItems(rows, (d, which) -> {
+                    String k = keys.get(which);
+                    manualDexMethodMods.remove(k);
+                    manualDexMethodValues.remove(k);
+                    appendConsole("[DexManual] Removed: " + k);
+                    Toast.makeText(getContext(), "Removed override", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    // ==================== v5.0 PRO: ARM64 SMART ASM BUILDER ====================
+    private void openArm64AsmBuilderDialog() {
+        String[] modes = {
+                "Return Custom Int32 (MOVZ/MOVK W0 + RET)",
+                "Return Custom Float (FMOV S0, W0 + RET)",
+                "Unconditional Branch (B targetOffset)",
+                "NOP Slide (N x 1F 20 03 D5)"
+        };
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64 Smart ASM Hex Builder")
+                .setItems(modes, (d, which) -> {
+                    if (which == 0) promptAsmInt32();
+                    else if (which == 1) promptAsmFloat();
+                    else if (which == 2) promptAsmBranch();
+                    else promptAsmNopSlide();
+                })
+                .show();
+    }
+
+    private void promptAsmInt32() {
+        EditText et = new EditText(requireContext());
+        et.setHint("Integer value (e.g. 9999999 or 1 or 0)");
+        et.setText("9999999");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64: Return Int32")
+                .setView(box)
+                .setPositiveButton("Generate Hex", (d, w) -> {
+                    try {
+                        int val = Integer.parseInt(et.getText().toString().trim());
+                        byte[] code = ElfArm64Patcher.encodeReturnInt32(val);
+                        String hex = ElfArm64Patcher.bytesToHex(code);
+                        etNativeCustomHex.setText(hex);
+                        selectedArm64PresetKey = "RET_INT_" + val;
+                        btnPickArm64Preset.setText("ASM: Return " + val + " (Int32)");
+                        appendConsole("[ASM] Return Int32(" + val + ") => " + hex);
+                    } catch (Exception e) {
+                        Toast.makeText(getContext(), "Invalid integer", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void promptAsmFloat() {
+        EditText et = new EditText(requireContext());
+        et.setHint("Float value (e.g. 999.0 or 50000.0)");
+        et.setText("9999.0");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64: Return Float (S0)")
+                .setView(box)
+                .setPositiveButton("Generate Hex", (d, w) -> {
+                    try {
+                        float val = Float.parseFloat(et.getText().toString().trim());
+                        byte[] code = ElfArm64Patcher.encodeReturnFloat(val);
+                        String hex = ElfArm64Patcher.bytesToHex(code);
+                        etNativeCustomHex.setText(hex);
+                        selectedArm64PresetKey = "RET_FLOAT_" + val;
+                        btnPickArm64Preset.setText("ASM: Return " + val + "f");
+                        appendConsole("[ASM] Return Float(" + val + "f) => " + hex);
+                    } catch (Exception e) {
+                        Toast.makeText(getContext(), "Invalid float", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void promptAsmBranch() {
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 20, 48, 8);
+        EditText etFrom = new EditText(requireContext());
+        etFrom.setHint("From Offset (e.g. 0x628A24)");
+        etFrom.setText(etNativeOffset.getText().toString().trim());
+        etFrom.setSingleLine(true);
+        EditText etTo = new EditText(requireContext());
+        etTo.setHint("Target Offset (e.g. 0x628A80)");
+        etTo.setSingleLine(true);
+        box.addView(etFrom);
+        box.addView(etTo);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64: Branch (B Target)")
+                .setView(box)
+                .setPositiveButton("Generate B Hex", (d, w) -> {
+                    long from = ElfArm64Patcher.parseHexOffset(etFrom.getText().toString());
+                    long to = ElfArm64Patcher.parseHexOffset(etTo.getText().toString());
+                    byte[] code = (from >= 0 && to >= 0) ? ElfArm64Patcher.encodeBranch(from, to) : null;
+                    if (code == null) {
+                        Toast.makeText(getContext(), "Offsets must be 4-byte aligned & within +-128MB", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String hex = ElfArm64Patcher.bytesToHex(code);
+                    etNativeOffset.setText(String.format(Locale.US, "0x%X", from));
+                    etNativeCustomHex.setText(hex);
+                    selectedArm64PresetKey = String.format(Locale.US, "B_0x%X", to);
+                    btnPickArm64Preset.setText(String.format(Locale.US, "ASM: B 0x%X", to));
+                    appendConsole(String.format(Locale.US, "[ASM] 0x%X -> B 0x%X => %s", from, to, hex));
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void promptAsmNopSlide() {
+        EditText et = new EditText(requireContext());
+        et.setHint("Number of NOP instructions (1 to 16)");
+        et.setText("2");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64: NOP Slide")
+                .setView(box)
+                .setPositiveButton("Generate NOPs", (d, w) -> {
+                    int cnt = parsePositiveInt(et.getText().toString(), 1);
+                    byte[] code = ElfArm64Patcher.encodeNopSlide(cnt);
+                    String hex = ElfArm64Patcher.bytesToHex(code);
+                    etNativeCustomHex.setText(hex);
+                    selectedArm64PresetKey = "NOP_X" + cnt;
+                    btnPickArm64Preset.setText("ASM: NOP x" + cnt);
+                    appendConsole("[ASM] NOP x" + cnt + " => " + hex);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ==================== v5.0 PRO: UNITY IL2CPP dump.cs IMPORTER ====================
+    private void openImportDumpCsPrompt() {
+        if (!loadedDumpMethods.isEmpty()) {
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("Unity dump.cs (" + loadedDumpMethods.size() + " methods loaded)")
+                    .setItems(new String[]{"Search Loaded dump.cs", "Pick New dump.cs File", "Load Local Path (/sdcard/...)"}, (d, which) -> {
+                        if (which == 0) openDumpCsSearchDialog();
+                        else if (which == 1) dumpCsPicker.launch(new String[]{"*/*"});
+                        else promptLocalDumpCsPath();
+                    })
+                    .show();
+        } else {
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("Import Unity Il2CppDumper dump.cs")
+                    .setMessage("Il2CppDumper se banaya hua dump.cs select karein — uske saare C# methods ke exact libil2cpp.so offsets searchable ban jayenge.")
+                    .setPositiveButton("Pick dump.cs", (d, w) -> dumpCsPicker.launch(new String[]{"*/*"}))
+                    .setNeutralButton("Local Path", (d, w) -> promptLocalDumpCsPath())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        }
+    }
+
+    private void promptLocalDumpCsPath() {
+        EditText et = new EditText(requireContext());
+        et.setHint("/sdcard/Download/dump.cs");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Local dump.cs Path")
+                .setView(box)
+                .setPositiveButton("Load", (d, w) -> {
+                    String p = et.getText().toString().trim();
+                    if (p.isEmpty()) return;
+                    executor.execute(() -> {
+                        try {
+                            String txt = new String(readFileAllBytes(new File(p)), StandardCharsets.UTF_8);
+                            List<Il2cppDumpParser.DumpMethod> parsed = Il2cppDumpParser.parse(txt);
+                            runOnUi(() -> {
+                                loadedDumpMethods = parsed;
+                                appendConsole("[dump.cs] Loaded " + parsed.size() + " method(s) from " + p);
+                                openDumpCsSearchDialog();
+                            });
+                        } catch (Exception e) {
+                            runOnUi(() -> Toast.makeText(getContext(), "Read error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openDumpCsSearchDialog() {
+        EditText et = new EditText(requireContext());
+        et.setHint("Search class/method (e.g. Coins, Gems, IsVip, Damage, Speed)");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Search dump.cs (" + loadedDumpMethods.size() + " methods)")
+                .setView(box)
+                .setPositiveButton("Search", (d, w) -> {
+                    String q = et.getText().toString().trim();
+                    List<Il2cppDumpParser.DumpMethod> hits = Il2cppDumpParser.filter(loadedDumpMethods, q, 250);
+                    if (hits.isEmpty()) {
+                        Toast.makeText(getContext(), "No dump.cs match for: " + q, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String[] rows = new String[hits.size()];
+                    for (int i = 0; i < hits.size(); i++) rows[i] = hits.get(i).displayLine();
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Select Unity Method (" + hits.size() + ")")
+                            .setItems(rows, (d2, which) -> {
+                                Il2cppDumpParser.DumpMethod m = hits.get(which);
+                                selectedNativeLibPath = "lib/arm64-v8a/libil2cpp.so";
+                                btnPickNativeLib.setText("Lib: libil2cpp.so");
+                                etNativeOffset.setText(String.format(Locale.US, "0x%X", m.fileOffset));
+                                appendConsole("[dump.cs] Selected " + m.displayLine());
+                                Toast.makeText(getContext(), "Loaded 0x" + Long.toHexString(m.fileOffset) + " into patcher!", Toast.LENGTH_SHORT).show();
+                            })
+                            .show();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    // ==================== v5.0 PRO: INTERACTIVE QUEUE MANAGER ====================
+    private void openManageQueueDialog() {
+        List<String> labels = new ArrayList<>();
+        List<Integer> types = new ArrayList<>();
+        List<Object> payloads = new ArrayList<>();
+
+        for (int i = 0; i < nativePatchQueue.size(); i++) {
+            ElfArm64Patcher.NativePatchRule r = nativePatchQueue.get(i);
+            labels.add("[.SO] " + r.summary());
+            types.add(0);
+            payloads.add(i);
+        }
+        for (Map.Entry<String, byte[]> e : customAssetQueue.entrySet()) {
+            labels.add("[ASSET] " + e.getKey() + " (" + FileHelper.formatSize(e.getValue().length) + ")");
+            types.add(1);
+            payloads.add(e.getKey());
+        }
+        for (Map.Entry<String, byte[]> e : SharedApkState.getPendingFileOverrides().entrySet()) {
+            labels.add("[EXPLORER EDIT] " + e.getKey() + " (" + FileHelper.formatSize(e.getValue().length) + ")");
+            types.add(2);
+            payloads.add(e.getKey());
+        }
+        for (String del : SharedApkState.getPendingFileDeletes()) {
+            labels.add("[EXPLORER DEL] " + del);
+            types.add(3);
+            payloads.add(del);
+        }
+
+        if (labels.isEmpty()) {
+            Toast.makeText(getContext(), "Queue khali hai!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Manage Patch & File Queue (" + labels.size() + ")")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    int t = types.get(which);
+                    Object p = payloads.get(which);
+                    if (t == 0) {
+                        int idx = (Integer) p;
+                        ElfArm64Patcher.NativePatchRule rule = nativePatchQueue.get(idx);
+                        new AlertDialog.Builder(requireContext())
+                                .setTitle(rule.summary())
+                                .setItems(new String[]{"Load Into Editor (Edit Offset/Hex)", "Delete From Queue"}, (d2, act) -> {
+                                    if (act == 0) {
+                                        selectedNativeLibPath = rule.libPath;
+                                        String shortLib = rule.libPath.contains("/") ? rule.libPath.substring(rule.libPath.lastIndexOf('/') + 1) : rule.libPath;
+                                        btnPickNativeLib.setText("Lib: " + shortLib);
+                                        etNativeOffset.setText(String.format(Locale.US, "0x%X", rule.fileOffset));
+                                        etNativeCustomHex.setText(ElfArm64Patcher.bytesToHex(rule.patchBytes));
+                                        nativePatchQueue.remove(idx);
+                                        refreshNativeQueueUi();
+                                        Toast.makeText(getContext(), "Loaded into editor — modify & re-add!", Toast.LENGTH_SHORT).show();
+                                    } else {
+                                        nativePatchQueue.remove(idx);
+                                        refreshNativeQueueUi();
+                                    }
+                                })
+                                .show();
+                    } else if (t == 1) {
+                        customAssetQueue.remove((String) p);
+                        refreshNativeQueueUi();
+                        Toast.makeText(getContext(), "Removed asset: " + p, Toast.LENGTH_SHORT).show();
+                    } else if (t == 2) {
+                        SharedApkState.removePendingFileOverride((String) p);
+                        refreshNativeQueueUi();
+                        Toast.makeText(getContext(), "Removed explorer edit: " + p, Toast.LENGTH_SHORT).show();
+                    } else if (t == 3) {
+                        SharedApkState.unmarkPendingFileDelete((String) p);
+                        refreshNativeQueueUi();
+                        Toast.makeText(getContext(), "Undid delete: " + p, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
 }

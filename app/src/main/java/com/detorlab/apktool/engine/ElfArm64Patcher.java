@@ -2,6 +2,7 @@ package com.detorlab.apktool.engine;
 
 import android.content.Context;
 
+import com.detorlab.apktool.model.ApkEntryInfo;
 import com.detorlab.apktool.util.FileHelper;
 
 import java.io.ByteArrayOutputStream;
@@ -652,4 +653,139 @@ public class ElfArm64Patcher {
             return bos.toByteArray();
         }
     }
+
+    // ==================== v5.0 Pro ARM64 SMART ASM BUILDER ====================
+
+    public static byte[] encodeReturnInt32(int value) {
+        int lo = value & 0xFFFF;
+        int hi = (value >>> 16) & 0xFFFF;
+        ByteBuffer bb = ByteBuffer.allocate(hi != 0 ? 12 : 8).order(ByteOrder.LITTLE_ENDIAN);
+        bb.putInt(0x52800000 | (lo << 5));
+        if (hi != 0) {
+            bb.putInt(0x72A00000 | (hi << 5));
+        }
+        bb.putInt(0xD65F03C0);
+        return bb.array();
+    }
+
+    public static byte[] encodeReturnFloat(float value) {
+        int bits = Float.floatToRawIntBits(value);
+        int lo = bits & 0xFFFF;
+        int hi = (bits >>> 16) & 0xFFFF;
+        ByteBuffer bb = ByteBuffer.allocate(hi != 0 ? 16 : 12).order(ByteOrder.LITTLE_ENDIAN);
+        bb.putInt(0x52800000 | (lo << 5));
+        if (hi != 0) {
+            bb.putInt(0x72A00000 | (hi << 5));
+        }
+        bb.putInt(0x1E270000);
+        bb.putInt(0xD65F03C0);
+        return bb.array();
+    }
+
+    public static byte[] encodeBranch(long fromOffset, long toOffset) {
+        if ((fromOffset & 3L) != 0 || (toOffset & 3L) != 0) return null;
+        long diff = (toOffset - fromOffset) >> 2;
+        if (diff < -(1L << 25) || diff >= (1L << 25)) return null;
+        int insn = 0x14000000 | ((int) (diff & 0x03FFFFFFL));
+        return ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(insn).array();
+    }
+
+    public static byte[] encodeNopSlide(int count) {
+        int c = Math.max(1, Math.min(32, count));
+        ByteBuffer bb = ByteBuffer.allocate(c * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < c; i++) bb.putInt(0xD503201F);
+        return bb.array();
+    }
+
+    public static String formatHexDump(byte[] data, int startOffset, int maxBytes) {
+        if (data == null || data.length == 0) return "(empty file)";
+        int start = Math.max(0, Math.min(startOffset, data.length - 1));
+        start = start & ~0xF;
+        int end = Math.min(data.length, start + Math.max(256, maxBytes));
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(Locale.US, "File Size: %s (%d bytes) | Showing 0x%08X .. 0x%08X\n",
+                FileHelper.formatSize(data.length), data.length, start, end));
+        sb.append("OFFSET    | 00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F | ASCII\n");
+        sb.append("----------+-------------------------------------------------+-----------------\n");
+        for (int off = start; off < end; off += 16) {
+            sb.append(String.format(Locale.US, "%08X  | ", off));
+            StringBuilder ascii = new StringBuilder();
+            for (int j = 0; j < 16; j++) {
+                if (j == 8) sb.append(' ');
+                if (off + j < end) {
+                    int b = data[off + j] & 0xFF;
+                    sb.append(String.format(Locale.US, "%02X ", b));
+                    ascii.append((b >= 32 && b < 127) ? (char) b : '.');
+                } else {
+                    sb.append("   ");
+                    ascii.append(' ');
+                }
+            }
+            sb.append("| ").append(ascii).append('\n');
+        }
+        if (end < data.length) {
+            sb.append("\n... Use 'Jump To Offset' to inspect further bytes ...");
+        }
+        return sb.toString();
+    }
+
+    public static List<ApkEntryInfo> listAllEntries(Context context, File baseOrBundle, List<File> splits) throws Exception {
+        LinkedHashMap<String, ApkEntryInfo> map = new LinkedHashMap<>();
+        File tmpDir = new File(context.getCacheDir(), "apk_entries_tmp");
+        if (!tmpDir.exists()) tmpDir.mkdirs();
+        List<File> apks = new ArrayList<>();
+        try {
+            String lower = baseOrBundle.getName().toLowerCase(Locale.US);
+            if (lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm")) {
+                try (ZipFile bundle = new ZipFile(baseOrBundle)) {
+                    Enumeration<? extends ZipEntry> en = bundle.entries();
+                    int idx = 0;
+                    while (en.hasMoreElements()) {
+                        ZipEntry ze = en.nextElement();
+                        if (!ze.isDirectory() && ze.getName().toLowerCase(Locale.US).endsWith(".apk")) {
+                            File ext = new File(tmpDir, "e_" + (idx++) + ".apk");
+                            try (InputStream is = bundle.getInputStream(ze);
+                                 OutputStream os = new FileOutputStream(ext)) {
+                                byte[] buf = new byte[32768];
+                                int len;
+                                while ((len = is.read(buf)) > 0) os.write(buf, 0, len);
+                            }
+                            apks.add(ext);
+                        }
+                    }
+                }
+            } else {
+                apks.add(baseOrBundle);
+                if (splits != null) {
+                    for (File s : splits) {
+                        if (s != null && s.exists()) apks.add(s);
+                    }
+                }
+            }
+
+            for (File apk : apks) {
+                try (ZipFile zf = new ZipFile(apk)) {
+                    Enumeration<? extends ZipEntry> en = zf.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry e = en.nextElement();
+                        if (e.isDirectory()) continue;
+                        String path = e.getName();
+                        if (!map.containsKey(path)) {
+                            map.put(path, new ApkEntryInfo(
+                                    path, e.getCompressedSize(), e.getSize(),
+                                    e.getMethod() == ZipEntry.STORED));
+                        }
+                    }
+                }
+            }
+        } finally {
+            File[] fs = tmpDir.listFiles();
+            if (fs != null) for (File f : fs) f.delete();
+            tmpDir.delete();
+        }
+        List<ApkEntryInfo> out = new ArrayList<>(map.values());
+        Collections.sort(out, (a, b) -> a.path.compareToIgnoreCase(b.path));
+        return out;
+    }
+
 }

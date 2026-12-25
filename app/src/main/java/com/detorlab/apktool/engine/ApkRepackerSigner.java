@@ -135,7 +135,7 @@ public class ApkRepackerSigner {
                 axOpts.newVersionCode = options.newVersionCode;
                 axOpts.removePermissions.addAll(options.removePermissions);
 
-                if ((options.killSignature && origSigBase64 != null) || options.enableGyroControls) {
+                if (options.killSignature && origSigBase64 != null) {
                     axOpts.injectApplicationClass = SigKillInjector.PROXY_APP_CLASS;
                 }
 
@@ -239,6 +239,13 @@ public class ApkRepackerSigner {
                                 continue;
                             }
 
+                            // v5.0 Pro APK File Explorer Delete Queue
+                            if (!options.deletedEntryPaths.isEmpty() && options.deletedEntryPaths.contains(origName)) {
+                                bloatSkipped++;
+                                log.onLog("   -> [FileDelete] Removed: " + origName);
+                                continue;
+                            }
+
                             String targetName = origName;
                             if (isRootDex(origName)) {
                                 if (isBase) {
@@ -318,19 +325,7 @@ public class ApkRepackerSigner {
                                 continue;
                             }
 
-                            // v4.4 Built-In Custom Vehicles (JCB Mechanical Arms + Hyper-Speed + Self-Righting)
-                            if (options.enableBuiltInVehicles && VehicleModEngine.isModdableVehicleJson(targetName)) {
-                                byte[] origVeh = readStreamAll(zf.getInputStream(entry));
-                                byte[] moddedVeh = VehicleModEngine.transformVehicleJson(targetName, origVeh);
-                                if (moddedVeh != null) {
-                                    boolean mustStore = entry.getMethod() == ZipEntry.STORED;
-                                    writeAlignedBytesEntry(zos, cos, targetName, moddedVeh, mustStore, mustStore && options.alignAndSign ? 4 : 0);
-                                    writtenEntries.add(targetName);
-                                    customAssetsReplaced++;
-                                    log.onLog("   -> [VehicleMod] Built-In Mod: " + targetName + " (" + FileHelper.formatSize(moddedVeh.length) + ")");
-                                    continue;
-                                }
-                            }
+
 
                             // Custom Launcher Icon Replacement
                             if (customIconBitmap != null && isLauncherIconImage(targetName)) {
@@ -363,6 +358,24 @@ public class ApkRepackerSigner {
                     }
                 }
 
+                // 4b. v5.0 Pro: Inject brand-new files added via APK File Explorer / Asset Override
+                if (!options.customAssetOverrides.isEmpty()) {
+                    for (Map.Entry<String, byte[]> extra : options.customAssetOverrides.entrySet()) {
+                        String newPath = extra.getKey();
+                        byte[] newBytes = extra.getValue();
+                        if (newPath == null || newBytes == null || writtenEntries.contains(newPath)
+                                || options.deletedEntryPaths.contains(newPath)) {
+                            continue;
+                        }
+                        boolean mustStore = isNativeLib(newPath);
+                        int align = (options.alignAndSign && mustStore) ? 4096 : 0;
+                        writeAlignedBytesEntry(zos, cos, newPath, newBytes, mustStore, align);
+                        writtenEntries.add(newPath);
+                        customAssetsReplaced++;
+                        log.onLog("   -> [FileAdd] Added new entry: " + newPath + " (" + FileHelper.formatSize(newBytes.length) + ")");
+                    }
+                }
+
                 // 5. Inject customized SigKill PMS Hook & One-Shot IAP Runtime DEX
                 boolean needsOneShotRuntime = options.needsRuntimeHelperDex();
                 if ((sigKillManifestHooked && origSigBase64 != null) || needsOneShotRuntime) {
@@ -375,7 +388,6 @@ public class ApkRepackerSigner {
                             (sigKillManifestHooked && origSigBase64 != null) ? origSigBase64 : "",
                             sigKillManifestHooked ? origAppClass : null,
                             options.customToastMsg,
-                            options.enableGyroControls,
                             hookDexFile);
                     writeAlignedFileEntry(zos, cos, hookDexName, hookDexFile, false, 0);
                     writtenEntries.add(hookDexName);

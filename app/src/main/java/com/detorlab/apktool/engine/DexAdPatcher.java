@@ -82,6 +82,7 @@ public class DexAdPatcher {
     public static final String MOD_RETURN_TRUE = "RETURN_TRUE";
     public static final String MOD_RETURN_FALSE = "RETURN_FALSE";
     public static final String MOD_RETURN_VOID = "RETURN_VOID";
+    public static final String MOD_CUSTOM_NUMBER = "CUSTOM_NUMBER";
 
     public static class PatchOptions {
         public boolean mergeUniversalApk = true;
@@ -108,8 +109,6 @@ public class DexAdPatcher {
         public boolean zeroAssetPrices = false;
         public boolean boostAssetRewards = false;
         public boolean boostPlayerAssetHealth = false;
-        public boolean enableBuiltInVehicles = false;
-        public boolean enableGyroControls = false;
         public String newAppName = null;
         public String newPackageName = null;
         public String newVersionName = null;
@@ -121,12 +120,15 @@ public class DexAdPatcher {
         public final Map<String, String> customMethodGuards = new HashMap<>();
         public final List<ElfArm64Patcher.NativePatchRule> nativePatches = new ArrayList<>();
         public final Map<String, byte[]> customAssetOverrides = new LinkedHashMap<>();
+        public final Set<String> deletedEntryPaths = new HashSet<>();
+        public final Map<String, String> customMethodReturnValues = new HashMap<>();
+        public final Set<String> excludedAdSdkPrefixes = new HashSet<>();
+        public final Set<String> customBlockedAdHosts = new HashSet<>();
 
         // Internal
         public String unfinalClassDescriptor = null;
 
         public boolean needsRuntimeHelperDex() {
-            if (enableGyroControls) return true;
             for (String act : customMethodMods.values()) {
                 if (MOD_ONESHOT_CURRENCY.equals(act) || MOD_FREE_SHOP_PURCHASE.equals(act)) return true;
             }
@@ -138,6 +140,7 @@ public class DexAdPatcher {
                     || bypassSslPinning || bypassRootCheck || disableForceUpdate
                     || bypassFlagSecure
                     || !customStringReplacements.isEmpty()
+                    || !customBlockedAdHosts.isEmpty()
                     || !customMethodMods.isEmpty()
                     || (unfinalClassDescriptor != null);
         }
@@ -160,6 +163,25 @@ public class DexAdPatcher {
 
     private static final Pattern ADMOB_UNIT_PATTERN =
             Pattern.compile("ca-app-pub-\\d{10,20}/\\d{6,15}");
+
+    public static final String[][] AD_SDK_GROUPS = {
+        {"Google AdMob / GMS Ads", "Lcom/google/android/gms/ads/,Lcom/google/unity/ads/,Lcom/google/ads/"},
+        {"Unity Ads & Mediation", "Lcom/unity3d/services/,Lcom/unity3d/ads/,Lcom/unity3d/mediation/"},
+        {"AppLovin MAX", "Lcom/applovin/"},
+        {"Meta / Facebook Audience", "Lcom/facebook/ads/"},
+        {"IronSource / LevelPlay", "Lcom/ironsource/"},
+        {"StartApp / Start.io", "Lcom/startapp/sdk/ads/"},
+        {"Pangle / ByteDance", "Lcom/bytedance/sdk/openadsdk/,Lcom/pgl/ssdk/"},
+        {"Vungle / Liftoff", "Lcom/vungle/"},
+        {"InMobi Ads", "Lcom/inmobi/"},
+        {"Mintegral / MBridge", "Lcom/mbridge/msdk/"},
+        {"Chartboost", "Lcom/chartboost/"},
+        {"Bigo Ads", "Lsg/bigo/ads/"},
+        {"Moloco SDK", "Lcom/moloco/sdk/"},
+        {"Tapjoy / AdColony / Fyber", "Lcom/tapjoy/,Lcom/adcolony/,Lcom/fyber/,Lcom/digitalturbine/"},
+        {"Yandex / Appodeal / BidMachine", "Lcom/yandex/mobile/ads/,Lcom/appodeal/,Lio/bidmachine/,Lcom/cleversolutions/,Lcom/cas/"},
+        {"Other Ad Networks (Huawei/Amazon/Smaato/Ogury/Criteo)", "Lcom/huawei/hms/ads/,Lcom/anythink/,Lcom/tradplus/,Lcom/amazon/device/ads/,Lcom/amazon/aps/ads/,Lcom/smaato/sdk/,Lcom/ogury/,Lcom/my/target/,Lcom/criteo/publisher/,Lnet/pubnative/,Lcom/wortise/ads/,Lcom/kidoz/,Lcom/pollfish/"}
+    };
 
     private static final String[] AD_CLASS_PREFIXES = {
         "Lcom/google/android/gms/ads/", "Lcom/google/unity/ads/", "Lcom/google/ads/",
@@ -357,7 +379,7 @@ public class DexAdPatcher {
 
                         String mName = method.getName();
                         if (!SAFE_SKIP_METHODS.contains(mName)) {
-                            if (options.stubAdSdks && shouldStubAdMethod(method)) {
+                            if (options.stubAdSdks && shouldStubAdMethod(method, options)) {
                                 MethodImplementation stub = buildSafeStub(method);
                                 if (stub != null) {
                                     stats.stubbedAdMethods++;
@@ -656,6 +678,34 @@ public class DexAdPatcher {
             } else {
                 return null;
             }
+        } else if (MOD_CUSTOM_NUMBER.equals(action)) {
+            String key = buildMethodKey(method);
+            String rawVal = options.customMethodReturnValues.get(key);
+            if (rawVal == null || rawVal.trim().isEmpty()) rawVal = String.valueOf(options.customCoinValue);
+            rawVal = rawVal.trim();
+            try {
+                if ("I".equals(ret)) {
+                    int v = (int) Double.parseDouble(rawVal);
+                    insns.add(new ImmutableInstruction31i(Opcode.CONST, 0, v));
+                    insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+                } else if ("J".equals(ret)) {
+                    long v = (long) Double.parseDouble(rawVal);
+                    insns.add(new ImmutableInstruction51l(Opcode.CONST_WIDE, 0, v));
+                    insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
+                } else if ("F".equals(ret)) {
+                    float v = Float.parseFloat(rawVal);
+                    insns.add(new ImmutableInstruction31i(Opcode.CONST, 0, Float.floatToIntBits(v)));
+                    insns.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+                } else if ("D".equals(ret)) {
+                    double v = Double.parseDouble(rawVal);
+                    insns.add(new ImmutableInstruction51l(Opcode.CONST_WIDE, 0, Double.doubleToLongBits(v)));
+                    insns.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
+                } else {
+                    return null;
+                }
+            } catch (Exception ignored) {
+                return null;
+            }
         } else if (MOD_MAX_CURRENCY.equals(action) || MOD_MAX_HEALTH.equals(action)) {
             int val = MOD_MAX_HEALTH.equals(action)
                     ? Math.max(1000, options.customHealthValue)
@@ -728,10 +778,15 @@ public class DexAdPatcher {
                 impl.getRegisterCount(), updated, impl.getTryBlocks(), impl.getDebugItems());
     }
 
-    private static boolean shouldStubAdMethod(Method method) {
+    private static boolean shouldStubAdMethod(Method method, PatchOptions options) {
         String ret = method.getReturnType();
         if (!"V".equals(ret) && !"Z".equals(ret)) return false;
         String cls = method.getDefiningClass();
+        if (options != null && !options.excludedAdSdkPrefixes.isEmpty()) {
+            for (String ex : options.excludedAdSdkPrefixes) {
+                if (cls.startsWith(ex)) return false;
+            }
+        }
         boolean isAdClass = false;
         for (String prefix : AD_CLASS_PREFIXES) {
             if (cls.startsWith(prefix)) { isAdClass = true; break; }
@@ -816,6 +871,16 @@ public class DexAdPatcher {
                         if (lower.startsWith("http://") || lower.startsWith("https://")) return "https://127.0.0.1";
                         return "127.0.0.1";
                     }
+                }
+            }
+        }
+        if (!options.customBlockedAdHosts.isEmpty() && !current.contains(" ")) {
+            for (String customHost : options.customBlockedAdHosts) {
+                String ch = customHost != null ? customHost.trim().toLowerCase(Locale.US) : "";
+                if (!ch.isEmpty() && lower.contains(ch)) {
+                    stats.neutralizedStrings++;
+                    if (lower.startsWith("http://") || lower.startsWith("https://")) return "https://127.0.0.1";
+                    return "127.0.0.1";
                 }
             }
         }

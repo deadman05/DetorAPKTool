@@ -18,7 +18,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Inspector: Select an APK in Scanner"
+            android:text="APK Explorer &amp; Inspector"
             android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -50,7 +50,6 @@
         app:tabSelectedTextColor="@color/accent_emerald"
         app:tabTextColor="@color/text_secondary" />
 
-    <!-- Live Search Bar inside Inspector -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="40dp"
@@ -81,7 +80,7 @@
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:background="@android:color/transparent"
-                android:hint="Filter lines (e.g. admob, t.me, activity)..."
+                android:hint="Search files, manifest, URLs or DEX..."
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_muted"
                 android:textSize="12sp"
@@ -99,6 +98,7 @@
             app:icon="@drawable/ic_export"
             app:iconSize="14dp"
             app:iconTint="@color/accent_emerald" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCopyInspector"
             style="@style/Widget.Material3.Button.TextButton"
@@ -112,7 +112,70 @@
             app:iconTint="@color/accent_cyan" />
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/layoutExplorerBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAddNewApkFile"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:text="+ Add File"
+                android:textSize="11sp"
+                android:textColor="@color/accent_cyan"
+                app:strokeColor="@color/accent_cyan"
+                app:cornerRadius="8dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBuildExplorerEdits"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1.35"
+                android:layout_marginStart="8dp"
+                android:text="Build Edits (0)"
+                android:textSize="11sp"
+                android:textColor="@color/bg_primary"
+                android:textStyle="bold"
+                app:backgroundTint="@color/accent_emerald"
+                app:cornerRadius="8dp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvExplorerHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Tap any file to Edit Code, Hex View, Replace, Extract or Delete."
+            android:textColor="@color/accent_amber"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/lvInspectorFiles"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_terminal"
+        android:divider="@color/stroke_subtle"
+        android:dividerHeight="1dp"
+        android:padding="6dp"
+        android:visibility="gone" />
+
     <ScrollView
+        android:id="@+id/scrollInspectorText"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -125,7 +188,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
-            android:text="Koi APK load nahi hai.\nScanner tab se APK pick karein — yahan decoded AndroidManifest.xml, files, URLs aur DEX classes search kar sakte hain."
+            android:text="Koi APK load nahi hai.\nApps ya Scanner tab se APK select karein — yahan Manifest, interactive File Explorer/Editor, Hex Viewer, URLs aur DEX classes browse kar sakte hain."
             android:textColor="@color/text_primary"
             android:textSize="11sp"
             android:textIsSelectable="true"
