@@ -110,6 +110,8 @@ public class DexAdPatcher {
         public boolean boostAssetRewards = false;
         public boolean boostPlayerAssetHealth = false;
         public boolean injectMemScanner = false;
+        public boolean buildFloatingModMenu = false;
+        public String modMenuTitle = "Detor Mod Menu • @DetorLab";
         public String newAppName = null;
         public String newPackageName = null;
         public String newVersionName = null;
@@ -130,7 +132,7 @@ public class DexAdPatcher {
         public String unfinalClassDescriptor = null;
 
         public boolean needsRuntimeHelperDex() {
-            if (injectMemScanner) return true;
+            if (injectMemScanner || buildFloatingModMenu) return true;
             for (String act : customMethodMods.values()) {
                 if (MOD_ONESHOT_CURRENCY.equals(act) || MOD_FREE_SHOP_PURCHASE.equals(act)) return true;
             }

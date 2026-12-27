@@ -8,6 +8,9 @@ import com.android.apksig.ApkSigner;
 import com.detorlab.apktool.util.FileHelper;
 import com.detorlab.apktool.util.KeystoreManager;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -136,7 +139,7 @@ public class ApkRepackerSigner {
                 axOpts.newVersionCode = options.newVersionCode;
                 axOpts.removePermissions.addAll(options.removePermissions);
 
-                if ((options.killSignature && origSigBase64 != null) || options.injectMemScanner) {
+                if ((options.killSignature && origSigBase64 != null) || options.injectMemScanner || options.buildFloatingModMenu) {
                     axOpts.injectApplicationClass = SigKillInjector.PROXY_APP_CLASS;
                 }
 
@@ -199,6 +202,7 @@ public class ApkRepackerSigner {
             int highestDexIndex = 0;
 
             Set<String> writtenEntries = new HashSet<>();
+            JSONArray modMenuEntries = new JSONArray();
 
             try (CountingOutputStream cos = new CountingOutputStream(new BufferedOutputStream(new FileOutputStream(alignedApk)));
                  ZipOutputStream zos = new ZipOutputStream(cos)) {
@@ -296,22 +300,51 @@ public class ApkRepackerSigner {
 
                             if (writtenEntries.contains(targetName)) continue;
 
-                            // v4.1 Native ARM64 .so Binary Patcher (4096-byte aligned STORED)
+                            // v6.1 Native ARM64 .so Binary Patcher OR Live Floating Mod Menu Exporter
                             if (!options.nativePatches.isEmpty() && isNativeLib(targetName)) {
                                 List<ElfArm64Patcher.NativePatchRule> matchingRules = new ArrayList<>();
                                 for (ElfArm64Patcher.NativePatchRule rule : options.nativePatches) {
                                     if (targetName.equals(rule.libPath)) matchingRules.add(rule);
                                 }
                                 if (!matchingRules.isEmpty()) {
-                                    log.onLog("   -> Patching native " + targetName + " (" + matchingRules.size() + " rule(s))...");
                                     byte[] soBytes = readStreamAll(zf.getInputStream(entry));
-                                    List<String> verifyLogs = new ArrayList<>();
-                                    int applied = ElfArm64Patcher.applyNativePatchesWithLog(soBytes, matchingRules, verifyLogs);
-                                    nativePatchesApplied += applied;
-                                    for (String vLine : verifyLogs) log.onLog("      [OK] " + vLine);
-                                    writeAlignedBytesEntry(zos, cos, targetName, soBytes, true, options.alignAndSign ? 4096 : 0);
-                                    writtenEntries.add(targetName);
-                                    continue;
+                                    if (options.buildFloatingModMenu) {
+                                        String shortLib = targetName.contains("/")
+                                                ? targetName.substring(targetName.lastIndexOf('/') + 1)
+                                                : targetName;
+                                        log.onLog("   -> [ModMenu] Extracting " + matchingRules.size() + " live toggle(s) from " + shortLib + " (keeping .so original)...");
+                                        for (ElfArm64Patcher.NativePatchRule rule : matchingRules) {
+                                            if (rule.fileOffset < 0 || rule.fileOffset + rule.patchBytes.length > soBytes.length) continue;
+                                            byte[] origBytes = new byte[rule.patchBytes.length];
+                                            System.arraycopy(soBytes, (int) rule.fileOffset, origBytes, 0, origBytes.length);
+                                            long vaddr = ElfArm64Patcher.fileOffsetToRuntimeVaddr(soBytes, rule.fileOffset);
+                                            try {
+                                                JSONObject item = new JSONObject();
+                                                item.put("name", rule.label != null && !rule.label.isEmpty() ? rule.label : ("Offset 0x" + Long.toHexString(rule.fileOffset).toUpperCase(Locale.US)));
+                                                item.put("lib", shortLib);
+                                                item.put("fileOffset", String.format(Locale.US, "0x%X", rule.fileOffset));
+                                                item.put("vaddr", String.format(Locale.US, "0x%X", vaddr));
+                                                item.put("patchHex", ElfArm64Patcher.bytesToHex(rule.patchBytes));
+                                                item.put("origHex", ElfArm64Patcher.bytesToHex(origBytes));
+                                                modMenuEntries.put(item);
+                                                nativePatchesApplied++;
+                                                log.onLog(String.format(Locale.US, "      [Toggle+] %s @ 0x%X (vaddr=0x%X)",
+                                                        item.getString("name"), rule.fileOffset, vaddr));
+                                            } catch (Exception ignored) {}
+                                        }
+                                        writeAlignedBytesEntry(zos, cos, targetName, soBytes, true, options.alignAndSign ? 4096 : 0);
+                                        writtenEntries.add(targetName);
+                                        continue;
+                                    } else {
+                                        log.onLog("   -> Patching native " + targetName + " (" + matchingRules.size() + " rule(s))...");
+                                        List<String> verifyLogs = new ArrayList<>();
+                                        int applied = ElfArm64Patcher.applyNativePatchesWithLog(soBytes, matchingRules, verifyLogs);
+                                        nativePatchesApplied += applied;
+                                        for (String vLine : verifyLogs) log.onLog("      [OK] " + vLine);
+                                        writeAlignedBytesEntry(zos, cos, targetName, soBytes, true, options.alignAndSign ? 4096 : 0);
+                                        writtenEntries.add(targetName);
+                                        continue;
+                                    }
                                 }
                             }
 
@@ -377,8 +410,29 @@ public class ApkRepackerSigner {
                     }
                 }
 
-                // 4c. v6.0 Ultra: Inject No-Root In-Game Floating Memory Scanner (lib/arm64-v8a/libdetormem.so)
-                if (options.injectMemScanner) {
+                // 4c. v6.1 Ultra: Write Floating Mod Menu Config (assets/detor_modmenu.json)
+                if (options.buildFloatingModMenu) {
+                    try {
+                        JSONObject cfg = new JSONObject();
+                        String title = (options.modMenuTitle != null && !options.modMenuTitle.trim().isEmpty())
+                                ? options.modMenuTitle.trim() : "Detor Mod Menu • @DetorLab";
+                        cfg.put("title", title);
+                        cfg.put("author", "@iTsDetor");
+                        cfg.put("mods", modMenuEntries);
+                        byte[] cfgBytes = cfg.toString(2).getBytes(StandardCharsets.UTF_8);
+                        String cfgPath = "assets/detor_modmenu.json";
+                        if (!writtenEntries.contains(cfgPath)) {
+                            writeAlignedBytesEntry(zos, cos, cfgPath, cfgBytes, false, 0);
+                            writtenEntries.add(cfgPath);
+                            log.onLog("[ModMenu] Bundled " + modMenuEntries.length() + " live ON/OFF toggle(s) -> " + cfgPath);
+                        }
+                    } catch (Exception me) {
+                        log.onLog("[ModMenu WARN] Could not write detor_modmenu.json: " + me.getMessage());
+                    }
+                }
+
+                // 4d. v6.1 Ultra: Inject No-Root In-Game Floating Mod Menu & RAM Scanner (lib/arm64-v8a/libdetormem.so)
+                if (options.injectMemScanner || options.buildFloatingModMenu) {
                     try (InputStream mis = context.getAssets().open("libdetormem_arm64.so")) {
                         byte[] memSo = readStreamAll(mis);
                         String memEntry = "lib/arm64-v8a/libdetormem.so";
@@ -405,7 +459,7 @@ public class ApkRepackerSigner {
                             (sigKillManifestHooked && origSigBase64 != null) ? origSigBase64 : "",
                             sigKillManifestHooked ? origAppClass : null,
                             options.customToastMsg,
-                            options.injectMemScanner,
+                            options.injectMemScanner || options.buildFloatingModMenu,
                             hookDexFile);
                     writeAlignedFileEntry(zos, cos, hookDexName, hookDexFile, false, 0);
                     writtenEntries.add(hookDexName);

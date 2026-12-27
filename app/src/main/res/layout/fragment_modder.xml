@@ -576,7 +576,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:checked="false"
-                    android:text="Inject No-Root Floating Memory Scanner (In-Game RAM Search)"
+                    android:text="Floating Mod Menu (Live ON/OFF Switches) + RAM Scanner"
                     android:textColor="@color/accent_purple"
                     android:textSize="11sp"
                     android:buttonTint="@color/accent_purple" />
@@ -1205,10 +1205,23 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:checked="false"
-                    android:text="Inject No-Root In-Game Floating Memory Scanner (libdetormem.so)"
+                    android:text="Floating Mod Menu Mode (Live ON/OFF Switches + RAM Scanner)"
                     android:textColor="@color/accent_purple"
                     android:textSize="11sp"
                     android:buttonTint="@color/accent_purple" />
+
+                <EditText
+                    android:id="@+id/etModMenuTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="4dp"
+                    android:paddingHorizontal="10dp"
+                    android:background="@drawable/bg_terminal"
+                    android:hint="Mod Menu Title (e.g. Hill Climb Mod • @DetorLab)"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="11sp"
+                    android:singleLine="true" />
 
                 <CheckBox
                     android:id="@+id/cbNativeQuickClone"
@@ -1253,6 +1266,20 @@
                         app:strokeColor="@color/accent_amber"
                         app:cornerRadius="10dp" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBuildModMenuApk"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:text="Build Floating Mod Menu APK (Live ON/OFF + RAM Scan)"
+                    android:textColor="@color/bg_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/accent_purple"
+                    app:icon="@drawable/ic_spark"
+                    app:iconTint="@color/bg_primary"
+                    app:cornerRadius="10dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBuildNativeApk"
@@ -1756,7 +1783,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v6.0 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
+                android:text="[DetorModder v6.1 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

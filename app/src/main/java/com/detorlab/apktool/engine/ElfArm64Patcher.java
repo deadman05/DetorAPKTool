@@ -645,6 +645,13 @@ public class ElfArm64Patcher {
         return vaddr;
     }
 
+    public static long fileOffsetToRuntimeVaddr(byte[] soBytes, long fileOffset) {
+        if (!isValidArm64Elf(soBytes)) return fileOffset;
+        List<LoadSegment> loads = parseLoadSegments(soBytes);
+        long va = fileOffsetToVaddr(fileOffset, loads);
+        return va >= 0 ? va : fileOffset;
+    }
+
     private static long fileOffsetToVaddr(long fileOff, List<LoadSegment> loads) {
         for (LoadSegment seg : loads) {
             if (fileOff >= seg.pOffset && fileOff < seg.pOffset + seg.pFilesz) {

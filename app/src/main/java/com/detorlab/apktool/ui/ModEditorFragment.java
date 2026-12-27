@@ -72,7 +72,7 @@ public class ModEditorFragment extends Fragment {
     private EditText etNewAppName, etNewPackageName, etNewVersionName, etNewVersionCode, etStringFind, etStringReplace;
     private MaterialButton btnPickRemovePerms, btnBuildModdedApk, btnBuildEditedApk, btnExportIl2cpp, btnModUninstallOrig;
     private TextView tvNativeTarget, tvNativeQueueSummary, tvAssetEditorSummary;
-    private EditText etNativeOffset, etNativeCustomHex;
+    private EditText etNativeOffset, etNativeCustomHex, etModMenuTitle;
     private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk, btnSelectIapHooksDialog, btnPickAutoNativeHooks1Click;
     private CheckBox cbAutoNative1Click, cbInjectMemScanner1Click, cbQuickClone1Click, cbNativeInclude1Click, cbInjectMemScanner, cbNativeQuickClone;
     private CheckBox cbEditorDebuggable, cbEditorAllowBackup, cbEditorFlagSecure, cbEditorInclude1Click;
@@ -316,6 +316,7 @@ public class ModEditorFragment extends Fragment {
         tvAssetEditorSummary = v.findViewById(R.id.tvAssetEditorSummary);
         etNativeOffset = v.findViewById(R.id.etNativeOffset);
         etNativeCustomHex = v.findViewById(R.id.etNativeCustomHex);
+        etModMenuTitle = v.findViewById(R.id.etModMenuTitle);
         btnPickNativeSymbol = v.findViewById(R.id.btnPickNativeSymbol);
         btnPickNativeLib = v.findViewById(R.id.btnPickNativeLib);
         btnPickArm64Preset = v.findViewById(R.id.btnPickArm64Preset);
@@ -411,6 +412,7 @@ public class ModEditorFragment extends Fragment {
         v.findViewById(R.id.btnLaunchFloatGame).setOnClickListener(view -> launchGameWithFloatingOverlay());
         v.findViewById(R.id.btnSafePatchOffsetsOnly).setOnClickListener(view -> openSafePatchOffsetsOnlyFlow());
         v.findViewById(R.id.btnExportPatchedSo).setOnClickListener(view -> exportPatchedStandaloneSo());
+        v.findViewById(R.id.btnBuildModMenuApk).setOnClickListener(view -> buildFloatingModMenuApkFlow());
         v.findViewById(R.id.btnManageNativeQueue).setOnClickListener(view -> openManageQueueDialog());
         tvNativeQueueSummary.setOnClickListener(view -> openManageQueueDialog());
         v.findViewById(R.id.btnPresetClone1).setOnClickListener(view -> applyQuickClonePreset(1));
@@ -669,7 +671,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v6.0 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v6.1 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -697,6 +699,9 @@ public class ModEditorFragment extends Fragment {
                 opts.boostAssetRewards = modCoins;
                 opts.boostPlayerAssetHealth = modGod;
                 opts.injectMemScanner = injectMem1Click;
+                opts.buildFloatingModMenu = injectMem1Click;
+                String mmTitle1 = (etModMenuTitle != null) ? etModMenuTitle.getText().toString().trim() : "";
+                if (!mmTitle1.isEmpty()) opts.modMenuTitle = mmTitle1;
                 opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
                 opts.customBlockedAdHosts.addAll(customBlockedAdHosts);
                 opts.customMethodMods.putAll(manualDexMethodMods);
@@ -1316,7 +1321,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[Unified v6.0 Ultra] Building Universal APK -> Native:" + nativePatchQueue.size()
+        tvModConsole.setText("[Unified v6.1 Ultra] Building Universal APK -> Native:" + nativePatchQueue.size()
                 + " | Assets:" + customAssetQueue.size()
                 + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
@@ -1327,8 +1332,12 @@ public class ModEditorFragment extends Fragment {
                 opts.killSignature = true;
                 opts.alignAndSign = true;
                 opts.nativePatches.addAll(nativePatchQueue);
-                opts.injectMemScanner = (cbInjectMemScanner != null && cbInjectMemScanner.isChecked())
+                boolean modMenuOn = (cbInjectMemScanner != null && cbInjectMemScanner.isChecked())
                         || (cbInjectMemScanner1Click != null && cbInjectMemScanner1Click.isChecked());
+                opts.injectMemScanner = modMenuOn;
+                opts.buildFloatingModMenu = modMenuOn;
+                String mmTitleN = (etModMenuTitle != null) ? etModMenuTitle.getText().toString().trim() : "";
+                if (!mmTitleN.isEmpty()) opts.modMenuTitle = mmTitleN;
                 opts.customAssetOverrides.putAll(customAssetQueue);
 
                 opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
@@ -1609,7 +1618,7 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         progressModScan.setVisibility(View.VISIBLE);
-        appendConsole("[AutoNative v6.0 Ultra] Auto-discovering Important, Extra & Custom ARM64 hooks...");
+        appendConsole("[AutoNative v6.1 Ultra] Auto-discovering Important, Extra & Custom ARM64 hooks...");
         executor.execute(() -> {
             try {
                 if (lastNativeScan == null || !target.equals(lastAutoNativeFile)) {
@@ -2902,6 +2911,133 @@ public class ModEditorFragment extends Fragment {
             }
         }
         Toast.makeText(getContext(), "Floating Detor Bubble Started! Now open any game.", Toast.LENGTH_LONG).show();
+    }
+
+
+    // ==================== v6.1 ULTRA: 1-TAP FLOATING MOD MENU BUILDER ====================
+    private void buildFloatingModMenuApkFlow() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (cbInjectMemScanner != null) cbInjectMemScanner.setChecked(true);
+        final boolean include1Click = cbNativeInclude1Click != null && cbNativeInclude1Click.isChecked();
+        final boolean quickClone = cbNativeQuickClone != null && cbNativeQuickClone.isChecked();
+        String titleInput = etModMenuTitle != null ? etModMenuTitle.getText().toString().trim() : "";
+        final String menuTitle = titleInput.isEmpty()
+                ? ((SharedApkState.getCurrentApkName() != null ? SharedApkState.getCurrentApkName().replace(".apk", "") : "Game")
+                + " Mod Menu • @DetorLab")
+                : titleInput;
+
+        btnBuildNativeApk.setEnabled(false);
+        progressModScan.setVisibility(View.VISIBLE);
+        layoutModOutput.setVisibility(View.GONE);
+        tvModConsole.setText("[ModMenu Builder v6.1] Building Floating Mod Menu APK (" + menuTitle + ")...");
+
+        executor.execute(() -> {
+            try {
+                // If user hasn't manually queued offsets yet, auto-discover important native .so hooks for this game!
+                List<ElfArm64Patcher.NativePatchRule> menuRules = new ArrayList<>(nativePatchQueue);
+                if (menuRules.isEmpty()) {
+                    runOnUi(() -> appendConsole("[ModMenu] Auto-discovering game .so offsets for ON/OFF toggles..."));
+                    if (lastAutoNativeReport == null || !target.equals(lastAutoNativeFile)) {
+                        lastAutoNativeReport = NativeAutoHookEngine.autoDiscoverHooks(
+                                requireContext(), target, SharedApkState.getCurrentSplitFiles(),
+                                SharedApkState.getCurrentPackageName(), lastNativeScan);
+                        lastAutoNativeFile = target;
+                        runOnUi(this::updateAutoNativeSummaryUi);
+                    }
+                    if (lastAutoNativeReport != null) {
+                        for (NativeAutoHookEngine.AutoNativeHook ah : lastAutoNativeReport.hooks) {
+                            if (ah.selected) menuRules.add(ah.toPatchRule());
+                        }
+                    }
+                }
+
+                DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
+                opts.mergeUniversalApk = true;
+                opts.killSignature = true;
+                opts.alignAndSign = true;
+                opts.injectMemScanner = true;
+                opts.buildFloatingModMenu = true;
+                opts.modMenuTitle = menuTitle;
+                opts.nativePatches.addAll(menuRules);
+                opts.customAssetOverrides.putAll(customAssetQueue);
+                opts.customAssetOverrides.putAll(SharedApkState.getPendingFileOverrides());
+                opts.deletedEntryPaths.addAll(SharedApkState.getPendingFileDeletes());
+
+                if (include1Click) {
+                    opts.stubAdSdks = modNoAds;
+                    opts.neutralizeAdUrls = modNoAds;
+                    opts.disableManifestAds = modNoAds;
+                    opts.removeTelegramPopups = modNoAds;
+                    opts.bypassRootCheck = modBypass;
+                    opts.disableForceUpdate = modBypass;
+                    opts.zeroAssetPrices = modCoins;
+                    opts.boostAssetRewards = modCoins;
+                    opts.boostPlayerAssetHealth = modGod;
+                    opts.customCoinValue = parsePositiveInt(etCustomCoinsVal.getText().toString(), 9999999);
+                    opts.customHealthValue = parsePositiveInt(etCustomHpVal.getText().toString(), 999999);
+                    opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
+                    opts.customBlockedAdHosts.addAll(customBlockedAdHosts);
+                    opts.customMethodMods.putAll(manualDexMethodMods);
+                    opts.customMethodReturnValues.putAll(manualDexMethodValues);
+                    if (modCoins || modGod || modPro || modAmmoFuel) {
+                        if (lastModScan == null || !target.equals(lastScannedFile)) {
+                            lastModScan = SmartModScanner.scan(requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                            lastScannedFile = target;
+                            applyToggleCategoriesToScan(lastModScan);
+                        }
+                        if (lastModScan != null) {
+                            for (SmartModScanner.ModCandidate c : lastModScan.dexCandidates) {
+                                if (c.selected) opts.customMethodMods.put(c.methodKey, c.modAction);
+                            }
+                            for (SmartModScanner.ModCandidate ic : lastModScan.iapCandidates) {
+                                if (ic.selected) opts.customMethodMods.put(ic.methodKey, ic.modAction);
+                            }
+                        }
+                    }
+                } else {
+                    opts.stubAdSdks = false;
+                    opts.neutralizeAdUrls = false;
+                    opts.disableManifestAds = false;
+                    opts.removeTelegramPopups = false;
+                }
+
+                if (quickClone) {
+                    String basePkg = SharedApkState.getCurrentPackageName();
+                    if (basePkg != null && !basePkg.isEmpty() && !basePkg.endsWith(".detormod")) {
+                        opts.newPackageName = basePkg + ".detormod";
+                    }
+                }
+
+                File out = ApkRepackerSigner.mergeAndPatchToUniversalApk(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(),
+                        SharedApkState.getCurrentApkName(), opts,
+                        quickClone ? "_modmenu_clone" : "_modmenu",
+                        line -> runOnUi(() -> appendConsole(line)));
+                lastBuiltApk = out;
+                String saved = FileHelper.saveToDownloads(requireContext(), out, out.getName(), "ModMenu");
+                final int toggleCount = menuRules.size();
+                runOnUi(() -> {
+                    appendConsole("[ModMenu DONE] " + toggleCount + " live ON/OFF toggle(s) + RAM Scanner -> " + saved);
+                    progressModScan.setVisibility(View.GONE);
+                    btnBuildNativeApk.setEnabled(true);
+                    layoutModOutput.setVisibility(View.VISIBLE);
+                    tvModSuccessInfo.setText("Mod Menu APK (" + toggleCount + " switches) -> " + saved);
+                    btnModUninstallOrig.setVisibility(quickClone ? View.GONE : View.VISIBLE);
+                    Toast.makeText(getContext(), "Floating Mod Menu APK Built (" + toggleCount + " switches)!", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    btnBuildNativeApk.setEnabled(true);
+                    appendConsole("[ModMenu ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "Mod Menu build failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
 }

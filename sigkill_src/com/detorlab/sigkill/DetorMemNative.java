@@ -17,6 +17,12 @@ public final class DetorMemNative {
         }
     }
 
+    // Live Mod Menu mprotect byte-swap engine (v6.1)
+    public static native boolean nativeIsLibLoaded(String libName);
+    public static native String nativeReadBytesHex(String libName, long vaddrOffset, int len);
+    public static native String nativeTogglePatch(String libName, long vaddrOffset, String patchHex, String origHex, boolean enable);
+
+    // Live RAM Scanner engine
     public static native int nativeScanExact(int type, String valueStr);
     public static native int nativeScanUnknownInit(int type);
     public static native int nativeRefine(int mode, String valueStr);

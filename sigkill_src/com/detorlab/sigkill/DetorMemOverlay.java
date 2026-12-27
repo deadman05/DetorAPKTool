@@ -29,26 +29,55 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Detor v6.0 Ultra In-Game No-Root Floating Memory Scanner Overlay.
- * Attaches cleanly to Activity DecorView (ZERO SYSTEM_ALERT_WINDOW needed).
+ * Detor v6.1 Ultra In-Game Floating Mod Menu (Live ON/OFF mprotect switches) + RAM Scanner.
+ * Runs inside the target game process with ZERO Root and ZERO SYSTEM_ALERT_WINDOW needed!
  */
 public final class DetorMemOverlay {
 
     private static volatile boolean sInstalled = false;
-    private static final String TAG_BUBBLE = "detor_mem_bubble_v6";
-    private static final String TAG_PANEL = "detor_mem_panel_v6";
+    private static volatile boolean sConfigLoaded = false;
+    private static final String TAG_BUBBLE = "detor_mem_bubble_v61";
+    private static final String TAG_PANEL = "detor_mem_panel_v61";
     private static final ExecutorService sExec = Executors.newSingleThreadExecutor();
     private static final Handler sMain = new Handler(Looper.getMainLooper());
 
+    private static String sMenuTitle = "Detor Mod Menu • @DetorLab";
+    private static final List<ModToggleItem> sModItems = new ArrayList<ModToggleItem>();
+    private static int sActiveTab = 0; // 0 = Mod Menu, 1 = RAM Scanner
     private static int sSelectedType = 0; // 0=I32, 1=FLT, 2=I64, 3=DBL
     private static int sFrozenCount = 0;
     private static int sLastHitCount = 0;
+
+    private static final class ModToggleItem {
+        String name;
+        String lib;
+        long vaddr;
+        String fileOffsetHex;
+        String patchHex;
+        String origHex;
+        boolean enabled;
+
+        ModToggleItem(String name, String lib, long vaddr, String fileOffsetHex, String patchHex, String origHex) {
+            this.name = name;
+            this.lib = lib;
+            this.vaddr = vaddr;
+            this.fileOffsetHex = fileOffsetHex;
+            this.patchHex = patchHex;
+            this.origHex = origHex;
+            this.enabled = false;
+        }
+    }
 
     private DetorMemOverlay() {}
 
@@ -56,6 +85,7 @@ public final class DetorMemOverlay {
         if (sInstalled || app == null) return;
         sInstalled = true;
         DetorMemNative.ensureLoaded();
+        loadModMenuConfig(app);
         try {
             app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
                 @Override
@@ -75,6 +105,57 @@ public final class DetorMemOverlay {
                 @Override public void onActivityDestroyed(Activity a) {}
             });
         } catch (Throwable ignored) {}
+    }
+
+    private static synchronized void loadModMenuConfig(Context ctx) {
+        if (sConfigLoaded || ctx == null) return;
+        sConfigLoaded = true;
+        try {
+            InputStream is = ctx.getAssets().open("detor_modmenu.json");
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int len;
+            while ((len = is.read(buf)) > 0) bos.write(buf, 0, len);
+            is.close();
+
+            String json = new String(bos.toByteArray(), "UTF-8");
+            JSONObject root = new JSONObject(json);
+            String t = root.optString("title", "");
+            if (t != null && t.trim().length() > 0) sMenuTitle = t.trim();
+
+            JSONArray arr = root.optJSONArray("mods");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    String name = o.optString("name", "Mod #" + (i + 1));
+                    String lib = o.optString("lib", "libgame.so");
+                    String vaddrStr = o.optString("vaddr", o.optString("fileOffset", "0x0"));
+                    String foffStr = o.optString("fileOffset", vaddrStr);
+                    String patchHex = o.optString("patchHex", "");
+                    String origHex = o.optString("origHex", "");
+                    long vaddr = parseHexLong(vaddrStr);
+                    if (vaddr > 0 && patchHex.length() >= 2) {
+                        sModItems.add(new ModToggleItem(name, lib, vaddr, foffStr, patchHex, origHex));
+                    }
+                }
+            }
+            if (sModItems.isEmpty()) {
+                sActiveTab = 1; // Default to RAM Scanner if no .so toggles bundled
+            }
+        } catch (Throwable ignored) {
+            if (sModItems.isEmpty()) sActiveTab = 1;
+        }
+    }
+
+    private static long parseHexLong(String s) {
+        if (s == null) return 0L;
+        String clean = s.trim();
+        if (clean.startsWith("0x") || clean.startsWith("0X")) clean = clean.substring(2);
+        try {
+            return Long.parseLong(clean, 16);
+        } catch (Throwable ignored) {
+            return 0L;
+        }
     }
 
     private static int dp(Context ctx, int val) {
@@ -155,6 +236,7 @@ public final class DetorMemOverlay {
             Toast.makeText(act, "libdetormem.so load failed (ARM64 required)", Toast.LENGTH_LONG).show();
             return;
         }
+        loadModMenuConfig(act);
 
         final LinearLayout panel = new LinearLayout(act);
         panel.setTag(TAG_PANEL);
@@ -163,34 +245,286 @@ public final class DetorMemOverlay {
 
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setCornerRadius(dp(act, 14));
-        cardBg.setColor(Color.parseColor("#F20B1220"));
+        cardBg.setColor(Color.parseColor("#F40B1220"));
         cardBg.setStroke(dp(act, 1), Color.parseColor("#10B981"));
         panel.setBackground(cardBg);
 
-        // Header row
+        // Header Row
         LinearLayout header = new LinearLayout(act);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(act);
-        title.setText("Detor MemScanner v6.0");
+        title.setText(sMenuTitle);
         title.setTextColor(Color.parseColor("#10B981"));
         title.setTextSize(13f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button btnLibs = makeMiniBtn(act, "Libs", "#06B6D4");
-        Button btnReset = makeMiniBtn(act, "Reset", "#F59E0B");
         Button btnClose = makeMiniBtn(act, "X", "#EF4444");
-        header.addView(btnLibs);
-        header.addView(btnReset);
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { root.removeView(panel); }
+        });
         header.addView(btnClose);
         panel.addView(header);
+
+        // 2-Tab Bar: Mod Menu | RAM Scanner
+        LinearLayout tabBar = new LinearLayout(act);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setPadding(0, dp(act, 6), 0, dp(act, 6));
+        final Button btnTabMenu = makeMiniBtn(act, "Mod Menu (" + sModItems.size() + ")", sActiveTab == 0 ? "#10B981" : "#64748B");
+        final Button btnTabScan = makeMiniBtn(act, "RAM Scanner", sActiveTab == 1 ? "#06B6D4" : "#64748B");
+        tabBar.addView(btnTabMenu, new LinearLayout.LayoutParams(0, dp(act, 30), 1f));
+        LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(0, dp(act, 30), 1f);
+        tp2.leftMargin = dp(act, 6);
+        tabBar.addView(btnTabScan, tp2);
+        panel.addView(tabBar);
+
+        // Container 1: MOD MENU (Live ON/OFF Switches)
+        final LinearLayout modMenuBox = new LinearLayout(act);
+        modMenuBox.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout modActions = new LinearLayout(act);
+        modActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button btnAllOn = makeMiniBtn(act, "All ON", "#10B981");
+        Button btnAllOff = makeMiniBtn(act, "All OFF", "#EF4444");
+        Button btnLiveAdd = makeMiniBtn(act, "+ Live Patch", "#F59E0B");
+        modActions.addView(btnAllOn, new LinearLayout.LayoutParams(0, dp(act, 28), 1f));
+        LinearLayout.LayoutParams ma2 = new LinearLayout.LayoutParams(0, dp(act, 28), 1f);
+        ma2.leftMargin = dp(act, 4);
+        modActions.addView(btnAllOff, ma2);
+        LinearLayout.LayoutParams ma3 = new LinearLayout.LayoutParams(0, dp(act, 28), 1.25f);
+        ma3.leftMargin = dp(act, 4);
+        modActions.addView(btnLiveAdd, ma3);
+        modMenuBox.addView(modActions);
+
+        final TextView tvModStatus = new TextView(act);
+        tvModStatus.setTextColor(Color.parseColor("#94A3B8"));
+        tvModStatus.setTextSize(10f);
+        tvModStatus.setPadding(0, dp(act, 4), 0, dp(act, 4));
+        modMenuBox.addView(tvModStatus);
+
+        ScrollView modScroll = new ScrollView(act);
+        final LinearLayout modListContainer = new LinearLayout(act);
+        modListContainer.setOrientation(LinearLayout.VERTICAL);
+        modScroll.addView(modListContainer);
+        modMenuBox.addView(modScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 215)));
+
+        final Runnable[] renderModMenuRef = new Runnable[1];
+        renderModMenuRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                modListContainer.removeAllViews();
+                btnTabMenu.setText("Mod Menu (" + sModItems.size() + ")");
+                int onCnt = 0;
+                for (int i = 0; i < sModItems.size(); i++) {
+                    if (sModItems.get(i).enabled) onCnt++;
+                }
+                tvModStatus.setText("Live ARM64 mprotect Patches: " + onCnt + " / " + sModItems.size() + " ON");
+
+                if (sModItems.isEmpty()) {
+                    TextView empty = new TextView(act);
+                    empty.setText("No preset .so toggles bundled.\nTap '+ Live Patch' to test any lib.so offset live, or switch to RAM Scanner!");
+                    empty.setTextColor(Color.parseColor("#94A3B8"));
+                    empty.setTextSize(11f);
+                    empty.setPadding(dp(act, 8), dp(act, 14), dp(act, 8), dp(act, 14));
+                    modListContainer.addView(empty);
+                    return;
+                }
+
+                for (int i = 0; i < sModItems.size(); i++) {
+                    final ModToggleItem item = sModItems.get(i);
+                    LinearLayout row = new LinearLayout(act);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(act, 8), dp(act, 6), dp(act, 8), dp(act, 6));
+
+                    GradientDrawable rbg = new GradientDrawable();
+                    rbg.setCornerRadius(dp(act, 8));
+                    rbg.setColor(Color.parseColor("#111C30"));
+                    rbg.setStroke(dp(act, 1), Color.parseColor(item.enabled ? "#10B981" : "#1E293B"));
+                    row.setBackground(rbg);
+
+                    LinearLayout txtCol = new LinearLayout(act);
+                    txtCol.setOrientation(LinearLayout.VERTICAL);
+                    TextView tvName = new TextView(act);
+                    tvName.setText(item.name);
+                    tvName.setTextColor(Color.WHITE);
+                    tvName.setTextSize(11.5f);
+                    tvName.setTypeface(Typeface.DEFAULT_BOLD);
+                    TextView tvSub = new TextView(act);
+                    tvSub.setText(item.lib + " @ " + item.fileOffsetHex + "  [" + item.patchHex + "]");
+                    tvSub.setTextColor(Color.parseColor("#64748B"));
+                    tvSub.setTextSize(9.5f);
+                    tvSub.setTypeface(Typeface.MONOSPACE);
+                    txtCol.addView(tvName);
+                    txtCol.addView(tvSub);
+                    row.addView(txtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    Button btnToggle = makeMiniBtn(act, item.enabled ? "ON" : "OFF", item.enabled ? "#10B981" : "#64748B");
+                    View.OnClickListener toggleClick = new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            boolean want = !item.enabled;
+                            String res = DetorMemNative.nativeTogglePatch(item.lib, item.vaddr, item.patchHex, item.origHex, want);
+                            if (res != null && res.startsWith("OK|")) {
+                                item.enabled = want;
+                                Toast.makeText(act, (want ? "ON: " : "OFF: ") + item.name, Toast.LENGTH_SHORT).show();
+                            } else {
+                                Toast.makeText(act, res != null ? res : "Toggle failed", Toast.LENGTH_LONG).show();
+                            }
+                            renderModMenuRef[0].run();
+                        }
+                    };
+                    btnToggle.setOnClickListener(toggleClick);
+                    row.setOnClickListener(toggleClick);
+                    row.addView(btnToggle, new LinearLayout.LayoutParams(dp(act, 52), dp(act, 28)));
+
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(act, 6);
+                    modListContainer.addView(row, rlp);
+                }
+            }
+        };
+
+        btnAllOn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int ok = 0;
+                for (int i = 0; i < sModItems.size(); i++) {
+                    ModToggleItem item = sModItems.get(i);
+                    if (!item.enabled) {
+                        String res = DetorMemNative.nativeTogglePatch(item.lib, item.vaddr, item.patchHex, item.origHex, true);
+                        if (res != null && res.startsWith("OK|")) { item.enabled = true; ok++; }
+                    }
+                }
+                Toast.makeText(act, "Enabled " + ok + " mod(s)", Toast.LENGTH_SHORT).show();
+                renderModMenuRef[0].run();
+            }
+        });
+
+        btnAllOff.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int ok = 0;
+                for (int i = 0; i < sModItems.size(); i++) {
+                    ModToggleItem item = sModItems.get(i);
+                    if (item.enabled) {
+                        String res = DetorMemNative.nativeTogglePatch(item.lib, item.vaddr, item.patchHex, item.origHex, false);
+                        if (res != null && res.startsWith("OK|")) { item.enabled = false; ok++; }
+                    }
+                }
+                Toast.makeText(act, "Restored " + ok + " mod(s) to original bytes", Toast.LENGTH_SHORT).show();
+                renderModMenuRef[0].run();
+            }
+        });
+
+        btnLiveAdd.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                promptAddLivePatch(act, renderModMenuRef[0]);
+            }
+        });
+
+        // Container 2: RAM SCANNER
+        final LinearLayout ramBox = buildRamScannerView(act);
+
+        panel.addView(modMenuBox);
+        panel.addView(ramBox);
+
+        final Runnable syncTabs = new Runnable() {
+            @Override
+            public void run() {
+                modMenuBox.setVisibility(sActiveTab == 0 ? View.VISIBLE : View.GONE);
+                ramBox.setVisibility(sActiveTab == 1 ? View.VISIBLE : View.GONE);
+                styleMiniBtn(act, btnTabMenu, sActiveTab == 0 ? "#10B981" : "#64748B");
+                styleMiniBtn(act, btnTabScan, sActiveTab == 1 ? "#06B6D4" : "#64748B");
+                if (sActiveTab == 0) renderModMenuRef[0].run();
+            }
+        };
+
+        btnTabMenu.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sActiveTab = 0; syncTabs.run(); }
+        });
+        btnTabScan.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sActiveTab = 1; syncTabs.run(); }
+        });
+
+        int panelW = Math.min(act.getResources().getDisplayMetrics().widthPixels - dp(act, 24), dp(act, 365));
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.gravity = Gravity.CENTER;
+        root.addView(panel, plp);
+        syncTabs.run();
+    }
+
+    private static void promptAddLivePatch(final Activity act, final Runnable onAdded) {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(act, 16), dp(act, 10), dp(act, 16), dp(act, 4));
+
+        final EditText etName = new EditText(act);
+        etName.setHint("Mod Name (e.g. Infinite Fuel)");
+        etName.setSingleLine(true);
+        final EditText etLib = new EditText(act);
+        etLib.setHint("Library (e.g. libgame.so)");
+        etLib.setText("libgame.so");
+        etLib.setSingleLine(true);
+        final EditText etOff = new EditText(act);
+        etOff.setHint("VAddr / Offset Hex (e.g. 0x4D1A84)");
+        etOff.setSingleLine(true);
+        final EditText etHex = new EditText(act);
+        etHex.setHint("ARM64 Patch Hex (e.g. 1F 20 03 D5)");
+        etHex.setText("1F 20 03 D5");
+        etHex.setSingleLine(true);
+
+        box.addView(etName);
+        box.addView(etLib);
+        box.addView(etOff);
+        box.addView(etHex);
+
+        new AlertDialog.Builder(act)
+                .setTitle("Add Live Runtime Patch Toggle")
+                .setView(box)
+                .setPositiveButton("Add Toggle", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        String nm = etName.getText().toString().trim();
+                        if (nm.isEmpty()) nm = "Custom Live Patch";
+                        String lib = etLib.getText().toString().trim();
+                        String offStr = etOff.getText().toString().trim();
+                        String hex = etHex.getText().toString().trim();
+                        long vaddr = parseHexLong(offStr);
+                        if (lib.isEmpty() || vaddr <= 0 || hex.length() < 2) {
+                            Toast.makeText(act, "Valid lib, hex offset & bytes daalein", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        sModItems.add(new ModToggleItem(nm, lib, vaddr, offStr, hex, ""));
+                        if (onAdded != null) onAdded.run();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static LinearLayout buildRamScannerView(final Activity act) {
+        LinearLayout ramBox = new LinearLayout(act);
+        ramBox.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout topTools = new LinearLayout(act);
+        topTools.setOrientation(LinearLayout.HORIZONTAL);
+        Button btnLibs = makeMiniBtn(act, "Loaded .so Libs", "#06B6D4");
+        Button btnReset = makeMiniBtn(act, "Reset Scan", "#F59E0B");
+        topTools.addView(btnLibs, new LinearLayout.LayoutParams(0, dp(act, 28), 1.2f));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, dp(act, 28), 1f);
+        rlp.leftMargin = dp(act, 6);
+        topTools.addView(btnReset, rlp);
+        ramBox.addView(topTools);
 
         // Type Selector Row
         LinearLayout typeRow = new LinearLayout(act);
         typeRow.setOrientation(LinearLayout.HORIZONTAL);
-        typeRow.setPadding(0, dp(act, 6), 0, dp(act, 4));
+        typeRow.setPadding(0, dp(act, 5), 0, dp(act, 4));
         final String[] typeNames = {"I32", "FLT", "I64", "DBL"};
         final Button[] typeBtns = new Button[4];
         for (int i = 0; i < 4; i++) {
@@ -206,11 +540,11 @@ public final class DetorMemOverlay {
                     }
                 }
             });
-            typeRow.addView(tb, new LinearLayout.LayoutParams(0, dp(act, 30), 1f));
+            typeRow.addView(tb, new LinearLayout.LayoutParams(0, dp(act, 28), 1f));
         }
-        panel.addView(typeRow);
+        ramBox.addView(typeRow);
 
-        // Value input + New Scan / Refine Exact
+        // Value input + Scan / Refine
         LinearLayout inputRow = new LinearLayout(act);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         final EditText etVal = new EditText(act);
@@ -230,9 +564,9 @@ public final class DetorMemOverlay {
         inputRow.addView(etVal, new LinearLayout.LayoutParams(0, dp(act, 34), 1.4f));
         inputRow.addView(btnScan);
         inputRow.addView(btnRefine);
-        panel.addView(inputRow);
+        ramBox.addView(inputRow);
 
-        // Fuzzy Unknown row
+        // Fuzzy Unknown Row
         LinearLayout fuzzyRow = new LinearLayout(act);
         fuzzyRow.setOrientation(LinearLayout.HORIZONTAL);
         fuzzyRow.setPadding(0, dp(act, 5), 0, dp(act, 4));
@@ -246,15 +580,14 @@ public final class DetorMemOverlay {
         fuzzyRow.addView(btnDec, new LinearLayout.LayoutParams(0, dp(act, 28), 1f));
         fuzzyRow.addView(btnChg, new LinearLayout.LayoutParams(0, dp(act, 28), 1f));
         fuzzyRow.addView(btnSame, new LinearLayout.LayoutParams(0, dp(act, 28), 1f));
-        panel.addView(fuzzyRow);
+        ramBox.addView(fuzzyRow);
 
-        // Status & Results List
         final TextView tvStatus = new TextView(act);
-        tvStatus.setText("Ready | Type: " + typeNames[sSelectedType] + " | Hits: " + sLastHitCount + " | Frozen: " + sFrozenCount);
+        tvStatus.setText("Type: " + typeNames[sSelectedType] + " | Hits: " + sLastHitCount + " | Frozen: " + sFrozenCount);
         tvStatus.setTextColor(Color.parseColor("#94A3B8"));
-        tvStatus.setTextSize(10.5f);
+        tvStatus.setTextSize(10f);
         tvStatus.setPadding(0, dp(act, 2), 0, dp(act, 4));
-        panel.addView(tvStatus);
+        ramBox.addView(tvStatus);
 
         final List<String> rows = new ArrayList<String>();
         final ArrayAdapter<String> adapter = new ArrayAdapter<String>(act, android.R.layout.simple_list_item_1, rows) {
@@ -271,7 +604,7 @@ public final class DetorMemOverlay {
         final ListView lv = new ListView(act);
         lv.setAdapter(adapter);
         lv.setBackgroundColor(Color.parseColor("#0F172A"));
-        panel.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 170)));
+        ramBox.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 145)));
 
         final Runnable refreshResults = new Runnable() {
             @Override
@@ -298,10 +631,6 @@ public final class DetorMemOverlay {
                 });
             }
         };
-
-        btnClose.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { root.removeView(panel); }
-        });
 
         btnReset.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -344,10 +673,7 @@ public final class DetorMemOverlay {
             @Override
             public void onClick(View v) {
                 final String val = etVal.getText().toString().trim();
-                if (val.isEmpty()) {
-                    Toast.makeText(act, "Enter value to scan", Toast.LENGTH_SHORT).show();
-                    return;
-                }
+                if (val.isEmpty()) { Toast.makeText(act, "Enter value to scan", Toast.LENGTH_SHORT).show(); return; }
                 tvStatus.setText("Scanning RAM for " + val + "...");
                 sExec.execute(new Runnable() {
                     @Override
@@ -411,16 +737,12 @@ public final class DetorMemOverlay {
         lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int pos, long id) {
-                if (pos < 0 || pos >= rows.size()) return;
-                openResultAction(act, rows.get(pos), refreshResults);
+                if (pos >= 0 && pos < rows.size()) openResultAction(act, rows.get(pos), refreshResults);
             }
         });
 
-        int panelW = Math.min(act.getResources().getDisplayMetrics().widthPixels - dp(act, 24), dp(act, 360));
-        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.gravity = Gravity.CENTER;
-        root.addView(panel, plp);
         refreshResults.run();
+        return ramBox;
     }
 
     private static void openResultAction(final Activity act, final String row, final Runnable refreshResults) {
@@ -429,12 +751,8 @@ public final class DetorMemOverlay {
         final String addrHex = parts[0].trim();
         final String curVal = parts[1].trim();
         final String modOffset = parts[2].trim();
-        final long addr;
-        try {
-            addr = Long.parseLong(addrHex.replace("0x", "").replace("0X", ""), 16);
-        } catch (Throwable t) {
-            return;
-        }
+        final long addr = parseHexLong(addrHex);
+        if (addr <= 0) return;
 
         String[] acts = new String[]{
                 "Edit Live Value (now: " + curVal + ")",
@@ -463,8 +781,7 @@ public final class DetorMemOverlay {
                                 }
                             } catch (Throwable ignored) {}
                         } else if (which == 4) {
-                            String dump = DetorMemNative.nativeHexDump(addr, 64);
-                            showTextPopup(act, "Hex @ " + addrHex, dump);
+                            showTextPopup(act, "Hex @ " + addrHex, DetorMemNative.nativeHexDump(addr, 64));
                         }
                     }
                 })
