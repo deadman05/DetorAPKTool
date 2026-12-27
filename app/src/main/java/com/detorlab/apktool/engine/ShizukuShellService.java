@@ -14,11 +14,19 @@ import java.util.Arrays;
 
 /**
  * Runs inside Shizuku's privileged UID 2000 (ADB Shell) or UID 0 (Root) process.
- * Grants full non-root access to /sdcard/Android/data, /sdcard/Android/obb, Saved/Paks & pm install.
+ * Grants full non-root access to /storage/emulated/0/Android/data, obb, Saved/Paks & pm install.
  */
 public class ShizukuShellService extends IShizukuShellService.Stub {
 
     public ShizukuShellService() {
+    }
+
+    private String normalizePath(String p) {
+        if (p == null) return "";
+        String t = p.trim();
+        if (t.equals("/sdcard")) return "/storage/emulated/0";
+        if (t.startsWith("/sdcard/")) return "/storage/emulated/0/" + t.substring("/sdcard/".length());
+        return t;
     }
 
     @Override
@@ -57,10 +65,31 @@ public class ShizukuShellService extends IShizukuShellService.Stub {
     @Override
     public String listDir(String dirPath) {
         try {
-            File dir = new File(dirPath);
-            if (!dir.exists() || !dir.isDirectory()) return "ERR:Directory not found: " + dirPath;
+            String norm = normalizePath(dirPath);
+            File dir = new File(norm);
+            if (!dir.exists()) {
+                // Also try original path if symlink differs
+                dir = new File(dirPath);
+            }
+            if (!dir.exists() || !dir.isDirectory()) return "ERR:Directory not found: " + norm;
             File[] children = dir.listFiles();
-            if (children == null) return "ERR:Permission denied or unreadable: " + dirPath;
+            if (children == null) {
+                // Fallback via shell ls inside privileged UID 2000/0 process
+                String lsOut = exec("ls -1Ap \"" + norm + "\"");
+                if (lsOut.isEmpty() || lsOut.startsWith("ERR:") || lsOut.contains("Permission denied")) {
+                    return "ERR:Unreadable directory: " + norm;
+                }
+                StringBuilder sb = new StringBuilder();
+                for (String nm : lsOut.split("\n")) {
+                    String clean = nm.trim();
+                    if (clean.isEmpty()) continue;
+                    boolean isD = clean.endsWith("/");
+                    if (isD) clean = clean.substring(0, clean.length() - 1);
+                    File f = new File(dir, clean);
+                    sb.append(isD ? "D|" : "F|").append(isD ? 0 : f.length()).append("|").append(clean).append("\n");
+                }
+                return sb.toString();
+            }
             Arrays.sort(children, (a, b) -> {
                 if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
                 return a.getName().compareToIgnoreCase(b.getName());
@@ -82,8 +111,8 @@ public class ShizukuShellService extends IShizukuShellService.Stub {
     @Override
     public boolean copyFile(String srcPath, String dstPath) {
         try {
-            File src = new File(srcPath);
-            File dst = new File(dstPath);
+            File src = new File(normalizePath(srcPath));
+            File dst = new File(normalizePath(dstPath));
             if (!src.exists() || !src.isFile()) return false;
             File parent = dst.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
@@ -103,7 +132,7 @@ public class ShizukuShellService extends IShizukuShellService.Stub {
     @Override
     public boolean deletePath(String path) {
         try {
-            return deleteRecursive(new File(path));
+            return deleteRecursive(new File(normalizePath(path)));
         } catch (Throwable e) {
             return false;
         }
@@ -123,7 +152,7 @@ public class ShizukuShellService extends IShizukuShellService.Stub {
     @Override
     public byte[] readFileBytes(String path, int maxBytes) {
         try {
-            File f = new File(path);
+            File f = new File(normalizePath(path));
             if (!f.exists() || !f.isFile()) return null;
             int cap = Math.max(1024, Math.min(maxBytes, 512 * 1024));
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -145,7 +174,7 @@ public class ShizukuShellService extends IShizukuShellService.Stub {
     @Override
     public boolean pathExists(String path) {
         try {
-            return new File(path).exists();
+            return new File(normalizePath(path)).exists();
         } catch (Throwable e) {
             return false;
         }

@@ -21,16 +21,21 @@ import java.util.List;
 import java.util.Locale;
 
 import rikka.shizuku.Shizuku;
+import rikka.shizuku.ShizukuProvider;
 
 /**
- * Unified Privileged Data & /Android/data/Paks Manager (v8.0 Ultra):
- *  - Mode 1: Official Shizuku UserService (UID 2000 ADB Shell or UID 0 Root — works on Non-Root Android 11-16!)
- *  - Mode 2: Root (su) shell fallback
- *  - Mode 3: Standard Java File I/O fallback
+ * Unified Privileged Data & /Android/data/Paks Manager (v8.1.1 Shizuku Fix):
+ *  - Uses official ShizukuProvider + active binder request + sticky listeners
+ *  - Uses app's externalCacheDir (/storage/emulated/0/Android/data/<pkg>/cache/shizuku_stage)
+ *    so BOTH the app UID and Shizuku UID 2000 (ADB Shell) have full read/write access!
  */
 public class ShizukuDataManager {
 
     public static final int SHIZUKU_REQ_CODE = 8081;
+
+    public interface StatusListener {
+        void onShizukuStatusChanged();
+    }
 
     public static class DirItem {
         public final String name;
@@ -48,6 +53,7 @@ public class ShizukuDataManager {
 
     private static volatile IShizukuShellService sService = null;
     private static volatile boolean sBinding = false;
+    private static volatile StatusListener sStatusListener = null;
     private static Shizuku.UserServiceArgs sServiceArgs = null;
 
     private static final ServiceConnection sConn = new ServiceConnection() {
@@ -57,14 +63,40 @@ public class ShizukuDataManager {
             if (binder != null && binder.pingBinder()) {
                 sService = IShizukuShellService.Stub.asInterface(binder);
             }
+            notifyStatusChanged();
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
             sBinding = false;
             sService = null;
+            notifyStatusChanged();
         }
     };
+
+    public static void setStatusListener(StatusListener listener) {
+        sStatusListener = listener;
+    }
+
+    private static void notifyStatusChanged() {
+        StatusListener l = sStatusListener;
+        if (l != null) {
+            try { l.onShizukuStatusChanged(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /**
+     * Actively pulls the Shizuku binder if the app launched before Shizuku started
+     * or if Shizuku was restarted in the background.
+     */
+    public static boolean tryRequestBinder(Context context) {
+        if (isShizukuRunning()) return true;
+        if (context == null) return false;
+        try {
+            ShizukuProvider.requestBinderForNonProviderProcess(context.getApplicationContext());
+        } catch (Throwable ignored) {}
+        return isShizukuRunning();
+    }
 
     public static boolean isShizukuRunning() {
         try {
@@ -83,8 +115,9 @@ public class ShizukuDataManager {
         }
     }
 
-    public static void requestPermission() {
+    public static void requestPermission(Context context) {
         try {
+            tryRequestBinder(context);
             if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
                 Shizuku.requestPermission(SHIZUKU_REQ_CODE);
             }
@@ -92,6 +125,8 @@ public class ShizukuDataManager {
     }
 
     public static synchronized void ensureServiceBound(Context context) {
+        if (context == null) return;
+        tryRequestBinder(context);
         if (!hasShizukuPermission()) return;
         if (sService != null && sService.asBinder().pingBinder()) return;
         if (sBinding) return;
@@ -102,11 +137,27 @@ public class ShizukuDataManager {
                     .daemon(false)
                     .processNameSuffix("shizuku_fs")
                     .debuggable(false)
-                    .version(1);
+                    .version(24);
             Shizuku.bindUserService(sServiceArgs, sConn);
         } catch (Throwable ignored) {
             sBinding = false;
         }
+    }
+
+    public static boolean waitForServiceReady(Context context, long timeoutMs) {
+        if (isServiceConnected()) return true;
+        if (context != null) {
+            tryRequestBinder(context);
+            if (hasShizukuPermission()) {
+                ensureServiceBound(context);
+            }
+        }
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (isServiceConnected()) return true;
+            try { Thread.sleep(100); } catch (InterruptedException ignored) { break; }
+        }
+        return isServiceConnected();
     }
 
     public static synchronized void unbindService() {
@@ -127,6 +178,29 @@ public class ShizukuDataManager {
         }
     }
 
+    /**
+     * Staging directory accessible to BOTH our app (own UID) AND Shizuku ADB Shell (UID 2000)!
+     */
+    public static File getStagingDir(Context context) {
+        File ext = context != null ? context.getExternalCacheDir() : null;
+        File base = (ext != null) ? ext : (context != null ? context.getCacheDir() : new File("/sdcard/Download"));
+        File stage = new File(base, "shizuku_stage");
+        if (!stage.exists()) stage.mkdirs();
+        return stage;
+    }
+
+    public static File stageLocalFileForShizuku(Context context, File localFile, String fileName) throws Exception {
+        File dst = new File(getStagingDir(context), fileName);
+        if (dst.getAbsolutePath().equals(localFile.getAbsolutePath())) return dst;
+        try (FileInputStream fis = new FileInputStream(localFile);
+             FileOutputStream fos = new FileOutputStream(dst)) {
+            byte[] buf = new byte[65536];
+            int len;
+            while ((len = fis.read(buf)) > 0) fos.write(buf, 0, len);
+        }
+        return dst;
+    }
+
     public static String getStatusText(Context context) {
         if (isServiceConnected()) {
             try {
@@ -139,9 +213,9 @@ public class ShizukuDataManager {
                 ensureServiceBound(context);
                 return "Shizuku Permission GRANTED — Binding Shell Service...";
             }
-            return "Shizuku Running — Tap 'Grant Shizuku' to unlock /Android/data & Paks";
+            return "Shizuku Running (v13+) — Tap 'Grant Shizuku' to authorize Detor APK Tool";
         }
-        return "Shizuku Not Running (Open Shizuku app & start Wireless Debugging, or use Root/Local)";
+        return "Shizuku Binder Not Connected — Tap 'Grant Shizuku' to connect (make sure Shizuku is running)";
     }
 
     public static List<DirItem> listDirectory(Context context, String dirPath) throws Exception {
@@ -149,7 +223,7 @@ public class ShizukuDataManager {
         String cleanDir = dirPath.endsWith("/") && dirPath.length() > 1
                 ? dirPath.substring(0, dirPath.length() - 1) : dirPath;
 
-        if (isServiceConnected()) {
+        if (waitForServiceReady(context, 2200)) {
             String raw = sService.listDir(cleanDir);
             if (raw != null && raw.startsWith("ERR:")) {
                 throw new Exception(raw.substring(4));
@@ -176,7 +250,7 @@ public class ShizukuDataManager {
         }
         File[] children = dir.listFiles();
         if (children == null) {
-            throw new Exception("Access blocked by Android Scoped Storage — Grant Shizuku first!");
+            throw new Exception("Access blocked by Android Scoped Storage — Tap 'Grant Shizuku' first!");
         }
         Arrays.sort(children, (a, b) -> {
             if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
@@ -188,12 +262,13 @@ public class ShizukuDataManager {
         return out;
     }
 
-    public static boolean copyFile(String srcPath, String dstPath) {
-        if (isServiceConnected()) {
+    public static boolean copyFile(Context context, String srcPath, String dstPath) {
+        if (waitForServiceReady(context, 2000)) {
             try {
                 if (sService.copyFile(srcPath, dstPath)) return true;
-                // Fallback via shell cp in Shizuku process
-                String res = sService.exec("mkdir -p \"" + new File(dstPath).getParent() + "\" && cp -f \"" + srcPath + "\" \"" + dstPath + "\" && echo OK");
+                String normSrc = srcPath.startsWith("/sdcard/") ? "/storage/emulated/0/" + srcPath.substring(8) : srcPath;
+                String normDst = dstPath.startsWith("/sdcard/") ? "/storage/emulated/0/" + dstPath.substring(8) : dstPath;
+                String res = sService.exec("mkdir -p \"" + new File(normDst).getParent() + "\" && cp -f \"" + normSrc + "\" \"" + normDst + "\" && echo OK");
                 return res != null && res.contains("OK");
             } catch (Throwable ignored) {}
         }
@@ -214,8 +289,12 @@ public class ShizukuDataManager {
         }
     }
 
-    public static boolean deletePath(String targetPath) {
-        if (isServiceConnected()) {
+    public static boolean copyFile(String srcPath, String dstPath) {
+        return copyFile(null, srcPath, dstPath);
+    }
+
+    public static boolean deletePath(Context context, String targetPath) {
+        if (waitForServiceReady(context, 1500)) {
             try {
                 return sService.deletePath(targetPath);
             } catch (Throwable ignored) {}
@@ -225,8 +304,12 @@ public class ShizukuDataManager {
         return execSuCommand("rm -rf \"" + targetPath + "\" && echo OK").contains("OK");
     }
 
-    public static byte[] readFileHead(String targetPath, int maxBytes) {
-        if (isServiceConnected()) {
+    public static boolean deletePath(String targetPath) {
+        return deletePath(null, targetPath);
+    }
+
+    public static byte[] readFileHead(Context context, String targetPath, int maxBytes) {
+        if (waitForServiceReady(context, 1500)) {
             try {
                 byte[] b = sService.readFileBytes(targetPath, maxBytes);
                 if (b != null) return b;
@@ -251,28 +334,26 @@ public class ShizukuDataManager {
         }
     }
 
-    public static String execPrivileged(String cmd) {
-        if (isServiceConnected()) {
-            try {
-                return sService.exec(cmd);
-            } catch (Throwable e) {
-                return "ERR: " + e.getMessage();
-            }
-        }
-        return execSuCommand(cmd);
+    public static byte[] readFileHead(String targetPath, int maxBytes) {
+        return readFileHead(null, targetPath, maxBytes);
     }
 
-    public static String silentInstallApk(String apkPath) {
-        if (!isServiceConnected()) {
+    public static String silentInstallApk(Context context, String apkPath) {
+        if (!waitForServiceReady(context, 2500)) {
             return "ERR: Shizuku service not connected — grant Shizuku first";
         }
+        File staged = null;
         try {
             File f = new File(apkPath);
-            long sz = f.length();
-            String cmd = "pm install -r -S " + sz + " < \"" + apkPath + "\"";
+            // Stage APK into externalCacheDir so UID 2000 ADB shell can read it!
+            staged = stageLocalFileForShizuku(context, f, "install_" + System.currentTimeMillis() + ".apk");
+            long sz = staged.length();
+            String cmd = "pm install -r -S " + sz + " < \"" + staged.getAbsolutePath() + "\"";
             return sService.exec(cmd);
         } catch (Throwable e) {
             return "ERR: " + e.getMessage();
+        } finally {
+            if (staged != null && staged.exists()) staged.delete();
         }
     }
 
@@ -283,12 +364,12 @@ public class ShizukuDataManager {
         return dir;
     }
 
-    public static String backupFile(String srcPath) throws Exception {
+    public static String backupFile(Context context, String srcPath) throws Exception {
         String name = new File(srcPath).getName();
         File bakDir = getBackupRootDir();
         String safeTag = String.format(Locale.US, "%d_%s", System.currentTimeMillis() / 1000L, name);
         File dst = new File(bakDir, safeTag);
-        if (!copyFile(srcPath, dst.getAbsolutePath())) {
+        if (!copyFile(context, srcPath, dst.getAbsolutePath())) {
             throw new Exception("Backup copy failed (check Shizuku permission)");
         }
         return dst.getAbsolutePath();

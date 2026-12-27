@@ -197,6 +197,20 @@ public class ProLabFragment extends Fragment {
         }
     };
 
+    private final Shizuku.OnBinderReceivedListener shizukuBinderReceivedListener = () -> {
+        if (getContext() != null) {
+            if (ShizukuDataManager.hasShizukuPermission()) {
+                ShizukuDataManager.ensureServiceBound(requireContext());
+            }
+            runOnUi(this::refreshShizukuStatusUi);
+        }
+    };
+
+    private final Shizuku.OnBinderDeadListener shizukuBinderDeadListener = () -> {
+        ShizukuDataManager.unbindService();
+        runOnUi(this::refreshShizukuStatusUi);
+    };
+
     private final ActivityResultLauncher<String[]> injectDataFilePicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
                 if (uri == null || getContext() == null) return;
@@ -210,9 +224,11 @@ public class ProLabFragment extends Fragment {
                     try {
                         String fileName = FileHelper.getFileName(requireContext(), uri);
                         File cached = FileHelper.copyUriToCache(requireContext(), uri, fileName);
-                        String dstPath = (targetDir.endsWith("/") ? targetDir : (targetDir + "/")) + fileName;
-                        boolean ok = ShizukuDataManager.copyFile(cached.getAbsolutePath(), dstPath);
+                        File staged = ShizukuDataManager.stageLocalFileForShizuku(requireContext(), cached, "inj_" + fileName);
                         cached.delete();
+                        String dstPath = (targetDir.endsWith("/") ? targetDir : (targetDir + "/")) + fileName;
+                        boolean ok = ShizukuDataManager.copyFile(requireContext(), staged.getAbsolutePath(), dstPath);
+                        staged.delete();
                         runOnUi(() -> {
                             plProgress.setVisibility(View.GONE);
                             if (ok) {
@@ -558,7 +574,11 @@ public class ProLabFragment extends Fragment {
         v.findViewById(R.id.plBtnLuaSendToPak).setOnClickListener(view -> sendCurrentLuaToPakLab());
         v.findViewById(R.id.plBtnLuaPushShizuku).setOnClickListener(view -> pushCurrentLuaViaShizuku());
         try {
+            ShizukuDataManager.setStatusListener(() -> runOnUi(this::refreshShizukuStatusUi));
+            Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener);
+            Shizuku.addBinderDeadListener(shizukuBinderDeadListener);
             Shizuku.addRequestPermissionResultListener(shizukuPermListener);
+            ShizukuDataManager.tryRequestBinder(requireContext());
             if (ShizukuDataManager.hasShizukuPermission()) ShizukuDataManager.ensureServiceBound(requireContext());
         } catch (Throwable ignored) {}
         v.findViewById(R.id.plBtnCalcOffset).setOnClickListener(view -> calculateRuntimeOffset());
@@ -603,6 +623,7 @@ public class ProLabFragment extends Fragment {
     public void onResume() {
         super.onResume();
         refreshTargetAndAnalyze(false);
+        refreshShizukuStatusUi();
     }
 
     private void switchProLabTab(int index) {
@@ -2241,17 +2262,18 @@ public class ProLabFragment extends Fragment {
     }
 
     private void handleGrantShizukuClick() {
+        ShizukuDataManager.tryRequestBinder(requireContext());
         if (!ShizukuDataManager.isShizukuRunning()) {
             refreshShizukuStatusUi();
-            Toast.makeText(getContext(), "Shizuku service not running — Shizuku app khol kar Wireless Debugging start karein", Toast.LENGTH_LONG).show();
+            Toast.makeText(getContext(), "Shizuku binder not received yet — Shizuku app mein running check karein aur dobara tap karein", Toast.LENGTH_LONG).show();
             return;
         }
         if (ShizukuDataManager.hasShizukuPermission()) {
             ShizukuDataManager.ensureServiceBound(requireContext());
             refreshShizukuStatusUi();
-            Toast.makeText(getContext(), "Shizuku already granted & binding!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), ShizukuDataManager.isServiceConnected() ? "Shizuku CONNECTED!" : "Shizuku granted — binding service...", Toast.LENGTH_SHORT).show();
         } else {
-            ShizukuDataManager.requestPermission();
+            ShizukuDataManager.requestPermission(requireContext());
         }
     }
 
@@ -2267,7 +2289,7 @@ public class ProLabFragment extends Fragment {
         plProgress.setVisibility(View.VISIBLE);
         appendConsole("[Shizuku] Silent installing: " + lastBuiltApk.getName());
         executor.execute(() -> {
-            String out = ShizukuDataManager.silentInstallApk(lastBuiltApk.getAbsolutePath());
+            String out = ShizukuDataManager.silentInstallApk(requireContext(), lastBuiltApk.getAbsolutePath());
             runOnUi(() -> {
                 plProgress.setVisibility(View.GONE);
                 appendConsole("[pm install] " + out);
@@ -2356,7 +2378,7 @@ public class ProLabFragment extends Fragment {
                         plProgress.setVisibility(View.VISIBLE);
                         executor.execute(() -> {
                             try {
-                                String bak = ShizukuDataManager.backupFile(item.fullPath);
+                                String bak = ShizukuDataManager.backupFile(requireContext(), item.fullPath);
                                 runOnUi(() -> {
                                     plProgress.setVisibility(View.GONE);
                                     appendConsole("[Backup OK] " + bak);
@@ -2370,7 +2392,7 @@ public class ProLabFragment extends Fragment {
                             }
                         });
                     } else if (a.startsWith("Delete")) {
-                        boolean ok = ShizukuDataManager.deletePath(item.fullPath);
+                        boolean ok = ShizukuDataManager.deletePath(requireContext(), item.fullPath);
                         Toast.makeText(getContext(), ok ? ("Deleted: " + item.name) : "Delete failed", Toast.LENGTH_SHORT).show();
                         if (ok) browseCurrentDataDir();
                     } else {
@@ -2390,14 +2412,14 @@ public class ProLabFragment extends Fragment {
             try {
                 final String report;
                 if (item.name.toLowerCase(Locale.US).endsWith(".pak")) {
-                    File tmp = new File(requireContext().getCacheDir(), "inspect_" + item.name);
-                    if (!ShizukuDataManager.copyFile(item.fullPath, tmp.getAbsolutePath())) {
+                    File tmp = new File(ShizukuDataManager.getStagingDir(requireContext()), "inspect_" + item.name);
+                    if (!ShizukuDataManager.copyFile(requireContext(), item.fullPath, tmp.getAbsolutePath())) {
                         throw new Exception("Could not copy .pak for inspection (check Shizuku)");
                     }
                     report = Ue4PakAnalyzer.inspectPakFile(tmp);
                     tmp.delete();
                 } else {
-                    byte[] bytes = ShizukuDataManager.readFileHead(item.fullPath, 384 * 1024);
+                    byte[] bytes = ShizukuDataManager.readFileHead(requireContext(), item.fullPath, 384 * 1024);
                     if (bytes == null) throw new Exception("Could not read file (grant Shizuku first)");
                     report = Ue4PakAnalyzer.inspectLuaScript(item.name, bytes);
                 }
@@ -2434,7 +2456,7 @@ public class ProLabFragment extends Fragment {
                     String dstPath = (targetDir.endsWith("/") ? targetDir : (targetDir + "/")) + origName;
                     plProgress.setVisibility(View.VISIBLE);
                     executor.execute(() -> {
-                        boolean ok = ShizukuDataManager.copyFile(src.getAbsolutePath(), dstPath);
+                        boolean ok = ShizukuDataManager.copyFile(requireContext(), src.getAbsolutePath(), dstPath);
                         runOnUi(() -> {
                             plProgress.setVisibility(View.GONE);
                             Toast.makeText(getContext(), ok ? ("Restored -> " + origName) : "Restore failed (check Shizuku)", Toast.LENGTH_LONG).show();
@@ -2525,8 +2547,8 @@ public class ProLabFragment extends Fragment {
         plProgress.setVisibility(View.VISIBLE);
         executor.execute(() -> {
             try {
-                File cached = new File(requireContext().getCacheDir(), "shizuku_" + item.name);
-                if (!ShizukuDataManager.copyFile(item.fullPath, cached.getAbsolutePath())) {
+                File cached = new File(ShizukuDataManager.getStagingDir(requireContext()), "shizuku_" + item.name);
+                if (!ShizukuDataManager.copyFile(requireContext(), item.fullPath, cached.getAbsolutePath())) {
                     throw new Exception("Could not copy .pak via Shizuku");
                 }
                 Ue4PakEngine.PakArchive arc = Ue4PakEngine.openArchive(cached);
@@ -2827,11 +2849,17 @@ public class ProLabFragment extends Fragment {
         final String dstPath = (targetDir.endsWith("/") ? targetDir : (targetDir + "/")) + lastBuiltPakFile.getName();
         plProgress.setVisibility(View.VISIBLE);
         executor.execute(() -> {
-            boolean ok = ShizukuDataManager.copyFile(lastBuiltPakFile.getAbsolutePath(), dstPath);
+            File stagedPak = null;
+            boolean ok = false;
+            try {
+                stagedPak = ShizukuDataManager.stageLocalFileForShizuku(requireContext(), lastBuiltPakFile, lastBuiltPakFile.getName());
+                ok = ShizukuDataManager.copyFile(requireContext(), stagedPak.getAbsolutePath(), dstPath);
+            } catch (Throwable ignored) {} finally { if (stagedPak != null) stagedPak.delete(); }
+            final boolean finalOk = ok;
             runOnUi(() -> {
                 plProgress.setVisibility(View.GONE);
-                appendConsole(ok ? ("[PakPush OK] -> " + dstPath) : "[PakPush FAIL] Grant Shizuku in Shizuku tab first!");
-                Toast.makeText(getContext(), ok ? ("Pushed -> " + dstPath) : "Push failed — Grant Shizuku first!", Toast.LENGTH_LONG).show();
+                appendConsole(finalOk ? ("[PakPush OK] -> " + dstPath) : "[PakPush FAIL] Grant Shizuku in Shizuku tab first!");
+                Toast.makeText(getContext(), finalOk ? ("Pushed -> " + dstPath) : "Push failed — Grant Shizuku first!", Toast.LENGTH_LONG).show();
             });
         });
     }
@@ -2842,7 +2870,7 @@ public class ProLabFragment extends Fragment {
         plProgress.setVisibility(View.VISIBLE);
         executor.execute(() -> {
             try {
-                byte[] bytes = ShizukuDataManager.readFileHead(item.fullPath, 1024 * 1024);
+                byte[] bytes = ShizukuDataManager.readFileHead(requireContext(), item.fullPath, 1024 * 1024);
                 if (bytes == null) throw new Exception("Cannot read Lua via Shizuku");
                 final String raw = new String(bytes, StandardCharsets.UTF_8);
                 runOnUi(() -> {
@@ -3040,11 +3068,11 @@ public class ProLabFragment extends Fragment {
                     plProgress.setVisibility(View.VISIBLE);
                     executor.execute(() -> {
                         try {
-                            File tmp = new File(requireContext().getCacheDir(), "push_" + shortName);
+                            File tmp = new File(ShizukuDataManager.getStagingDir(requireContext()), "push_" + shortName);
                             try (FileOutputStream fos = new FileOutputStream(tmp)) {
                                 fos.write(src.getBytes(StandardCharsets.UTF_8));
                             }
-                            boolean ok = ShizukuDataManager.copyFile(tmp.getAbsolutePath(), dst);
+                            boolean ok = ShizukuDataManager.copyFile(requireContext(), tmp.getAbsolutePath(), dst);
                             tmp.delete();
                             runOnUi(() -> {
                                 plProgress.setVisibility(View.GONE);
@@ -3066,7 +3094,12 @@ public class ProLabFragment extends Fragment {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        try { Shizuku.removeRequestPermissionResultListener(shizukuPermListener); } catch (Throwable ignored) {}
+        try {
+            ShizukuDataManager.setStatusListener(null);
+            Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener);
+            Shizuku.removeBinderDeadListener(shizukuBinderDeadListener);
+            Shizuku.removeRequestPermissionResultListener(shizukuPermListener);
+        } catch (Throwable ignored) {}
         executor.shutdownNow();
     }
 }
