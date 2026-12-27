@@ -1079,7 +1079,7 @@
                 android:padding="10dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[ProLab v7.0 Ultra] Dedicated Dumper • Safe Patcher • Mod Menu Builder • RAM Lab ready."
+                android:text="[ProLab v7.1 Ultra] Dedicated Dumper • Safe Patcher • Mod Menu Builder • RAM Lab ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textIsSelectable="true" />

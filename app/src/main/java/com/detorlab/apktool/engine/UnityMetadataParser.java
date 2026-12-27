@@ -29,13 +29,7 @@ public class UnityMetadataParser {
         public final Map<String, List<String>> categorized = new LinkedHashMap<>();
     }
 
-    private static final String[][] CATEGORY_RULES = {
-        {"Player & Location", "player,position,coord,transform,teleport,camera,gravity,jump,fly,loc,spawn"},
-        {"Gun & Combat", "weapon,gun,ammo,recoil,firerate,damage,reload,aim,bullet,shoot,fire,clip"},
-        {"Health & Survival", "health,maxhp,armor,shield,godmode,immortal,invincible,dead,die,heal,life"},
-        {"Car & Vehicle", "vehicle,car,speed,fuel,nitro,torque,engine,boost,wheel,drive,motor,accel"},
-        {"Skins & Economy", "skin,unlock,cosmetic,outfit,coin,gem,vip,premium,shop,money,gold,currency,purchase"}
-    };
+    private static final String[][] CATEGORY_RULES = ElfArm64Patcher.OFFSET_CATEGORIES;
 
     public static MetadataReport parseFromApk(Context context, File baseOrBundle, List<File> splits) throws Exception {
         byte[] data = ElfArm64Patcher.readEntryFromBundle(
@@ -77,14 +71,15 @@ public class UnityMetadataParser {
                 String id = new String(data, pos, len, StandardCharsets.US_ASCII);
                 if (seen.add(id)) {
                     report.allIdentifiers.add(id);
-                    String lower = id.toLowerCase(Locale.US);
-                    for (String[] rule : CATEGORY_RULES) {
-                        List<String> bucket = report.categorized.get(rule[0]);
-                        if (bucket != null && bucket.size() < 300) {
-                            for (String kw : rule[1].split(",")) {
-                                if (lower.contains(kw)) {
-                                    bucket.add(id);
-                                    break;
+                    if (!ElfArm64Patcher.isNoiseString(id)) {
+                        for (String[] rule : CATEGORY_RULES) {
+                            List<String> bucket = report.categorized.get(rule[0]);
+                            if (bucket != null && bucket.size() < 300) {
+                                for (String kw : rule[1].split(",")) {
+                                    if (ElfArm64Patcher.matchesSmartKeyword(id, kw)) {
+                                        bucket.add(id);
+                                        break;
+                                    }
                                 }
                             }
                         }

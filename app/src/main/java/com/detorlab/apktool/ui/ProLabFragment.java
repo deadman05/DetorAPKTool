@@ -428,9 +428,11 @@ public class ProLabFragment extends Fragment {
                 ElfArm64Patcher.NativeScanResult res = ElfArm64Patcher.scanNativeAndAssets(
                         requireContext(), target, SharedApkState.getCurrentSplitFiles());
                 SharedApkState.setLastNativeScan(res);
-                if (!res.arm64Libs.isEmpty() && (SharedApkState.getSelectedNativeLibPath() == null
-                        || !res.arm64Libs.contains(SharedApkState.getSelectedNativeLibPath()))) {
-                    SharedApkState.setSelectedNativeLibPath(res.arm64Libs.get(0));
+                if (!res.arm64Libs.isEmpty()) {
+                    String curLib = SharedApkState.getSelectedNativeLibPath();
+                    if (curLib == null || !res.arm64Libs.contains(curLib) || ElfArm64Patcher.isSdkOrUtilityLib(curLib)) {
+                        SharedApkState.setSelectedNativeLibPath(res.arm64Libs.get(0));
+                    }
                 }
                 runOnUi(() -> {
                     plProgress.setVisibility(View.GONE);
@@ -457,12 +459,21 @@ public class ProLabFragment extends Fragment {
             return;
         }
         String[] libs = scan.arm64Libs.toArray(new String[0]);
+        String[] displayLabels = new String[libs.length];
+        for (int i = 0; i < libs.length; i++) {
+            String lp = libs[i];
+            String shortName = lp.contains("/") ? lp.substring(lp.lastIndexOf('/') + 1) : lp;
+            long sz = scan.arm64LibSizes.containsKey(lp) ? scan.arm64LibSizes.get(lp) : 0L;
+            String tag = (i == 0 && !ElfArm64Patcher.isSdkOrUtilityLib(shortName)) ? " [MAIN]"
+                    : (ElfArm64Patcher.isSdkOrUtilityLib(shortName) ? " [SDK/UTIL]" : "");
+            displayLabels[i] = shortName + " (" + FileHelper.formatSize(sz) + ")" + tag;
+        }
         new AlertDialog.Builder(requireContext())
-                .setTitle("Select Target ARM64 .so Library")
-                .setItems(libs, (d, which) -> {
+                .setTitle("Select Target ARM64 .so (" + libs.length + " ranked)")
+                .setItems(displayLabels, (d, which) -> {
                     SharedApkState.setSelectedNativeLibPath(libs[which]);
                     refreshAllSummaries();
-                    appendConsole("[Lib] Selected: " + libs[which]);
+                    appendConsole("[Lib] Selected: " + displayLabels[which]);
                 })
                 .show();
     }
@@ -583,11 +594,24 @@ public class ProLabFragment extends Fragment {
                         requireContext(), target, SharedApkState.getCurrentSplitFiles(), libPath);
                 Map<String, List<ElfArm64Patcher.CategorizedOffsetHit>> grouped =
                         ElfArm64Patcher.scanCategorizedOffsets(libPath, soData, scan.symbols);
+                String lowerLib = libPath.toLowerCase(Locale.US);
+                if (lowerLib.contains("libue4.so") || lowerLib.contains("libunreal.so")) {
+                    List<ElfArm64Patcher.CategorizedOffsetHit> ue4Hits =
+                            ElfArm64Patcher.scanUe4StaticAnchors(libPath, soData);
+                    grouped.put("UE4 Globals (GWorld/GNames)", ue4Hits);
+                }
                 lastCategorizedDump = grouped;
                 lastDumpLibShort = libPath.contains("/") ? libPath.substring(libPath.lastIndexOf('/') + 1) : libPath;
                 runOnUi(() -> {
                     plProgress.setVisibility(View.GONE);
+                    refreshAllSummaries();
                     showCategorizedOffsetDialog(libPath, grouped);
+                });
+            } catch (OutOfMemoryError oom) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[Dumper OOM] Library too large for device RAM — try AOB Pattern or Custom XREF.");
+                    Toast.makeText(getContext(), "Library too big for phone RAM — try smaller .so or AOB scan", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
                 runOnUi(() -> {
@@ -628,7 +652,7 @@ public class ProLabFragment extends Fragment {
                             .setTitle(cat + " (" + hits.size() + ") — Tap To Inspect / Patch")
                             .setItems(rows, (d2, idx) -> {
                                 ElfArm64Patcher.CategorizedOffsetHit h = hits.get(idx);
-                                loadOffsetIntoPatcher(h.libPath, h.fileOffset, h.name.replace("\"", ""), true);
+                                openPickXrefOrFuncOffset(h.libPath, h.fileOffset, h.funcStartOffset, h.name.replace("\"", ""));
                             })
                             .setNegativeButton("Back", null)
                             .show();
@@ -653,7 +677,7 @@ public class ProLabFragment extends Fragment {
                         fileName = lastDumpLibShort.replace(".so", "") + "_offsets.h";
                     } else {
                         StringBuilder sb = new StringBuilder();
-                        sb.append("=== Detor APK Tool v7.0 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
+                        sb.append("=== Detor APK Tool v7.1 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
                         for (Map.Entry<String, List<ElfArm64Patcher.CategorizedOffsetHit>> e : lastCategorizedDump.entrySet()) {
                             sb.append("## ").append(e.getKey()).append(" (").append(e.getValue().size()).append(")\n");
                             for (ElfArm64Patcher.CategorizedOffsetHit h : e.getValue()) {
@@ -924,7 +948,7 @@ public class ProLabFragment extends Fragment {
                             .setTitle("XREF Hits (" + hits.size() + ") — Tap To Disasm")
                             .setItems(rows, (d, idx) -> {
                                 ElfArm64Patcher.StringXrefHit h = hits.get(idx);
-                                loadOffsetIntoPatcher(h.libPath, h.codeFileOffset, h.matchedString, true);
+                                openPickXrefOrFuncOffset(h.libPath, h.codeFileOffset, h.funcStartOffset, h.matchedString);
                             })
                             .setNegativeButton("Close", null)
                             .show();
@@ -996,6 +1020,24 @@ public class ProLabFragment extends Fragment {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void openPickXrefOrFuncOffset(String libPath, long xrefOffset, long funcStartOffset, String label) {
+        if (funcStartOffset >= 0 && funcStartOffset != xrefOffset) {
+            String[] opts = {
+                    String.format(Locale.US, "Load Function Start (0x%X) — Best for Hook/Return Patch", funcStartOffset),
+                    String.format(Locale.US, "Load Exact XREF Line (0x%X) — Best for Branch/NOP Patch", xrefOffset)
+            };
+            new AlertDialog.Builder(requireContext())
+                    .setTitle(label)
+                    .setItems(opts, (d, which) -> {
+                        long chosen = (which == 0) ? funcStartOffset : xrefOffset;
+                        loadOffsetIntoPatcher(libPath, chosen, label, true);
+                    })
+                    .show();
+        } else {
+            loadOffsetIntoPatcher(libPath, xrefOffset, label, true);
+        }
     }
 
     private void loadOffsetIntoPatcher(String libPath, long fileOffset, String label, boolean openDisasm) {
@@ -1402,7 +1444,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[SafePatcher v7.0] Patching ONLY queued .so offsets...");
+        plTvConsole.setText("[SafePatcher v7.1] Patching ONLY queued .so offsets...");
 
         executor.execute(() -> {
             try {
@@ -1570,7 +1612,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[ModMenu Studio v7.0] Building Floating Mod Menu (" + menuTitle + ")...");
+        plTvConsole.setText("[ModMenu Studio v7.1] Building Floating Mod Menu (" + menuTitle + ")...");
 
         executor.execute(() -> {
             try {
@@ -1648,7 +1690,7 @@ public class ProLabFragment extends Fragment {
         boolean quickClone = plCbRamClone != null && plCbRamClone.isChecked();
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[RAM Lab v7.0] Injecting No-Root libdetormem.so RAM Scanner...");
+        plTvConsole.setText("[RAM Lab v7.1] Injecting No-Root libdetormem.so RAM Scanner...");
 
         executor.execute(() -> {
             try {

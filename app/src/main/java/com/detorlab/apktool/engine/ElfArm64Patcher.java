@@ -85,15 +85,24 @@ public class ElfArm64Patcher {
     public static class StringXrefHit {
         public final String libPath;
         public final long codeFileOffset;
+        public final long funcStartOffset;
         public final String matchedString;
 
         public StringXrefHit(String libPath, long codeFileOffset, String matchedString) {
+            this(libPath, codeFileOffset, -1L, matchedString);
+        }
+
+        public StringXrefHit(String libPath, long codeFileOffset, long funcStartOffset, String matchedString) {
             this.libPath = libPath;
             this.codeFileOffset = codeFileOffset;
+            this.funcStartOffset = funcStartOffset;
             this.matchedString = matchedString;
         }
 
         public String displayLine() {
+            if (funcStartOffset >= 0 && funcStartOffset != codeFileOffset) {
+                return String.format(Locale.US, "[0x%X | FUNC 0x%X] -> \"%s\"", codeFileOffset, funcStartOffset, matchedString);
+            }
             return String.format(Locale.US, "[0x%X] -> \"%s\"", codeFileOffset, matchedString);
         }
     }
@@ -151,6 +160,7 @@ public class ElfArm64Patcher {
 
     public static class NativeScanResult {
         public final List<String> arm64Libs = new ArrayList<>();
+        public final Map<String, Long> arm64LibSizes = new LinkedHashMap<>();
         public final List<ElfSymbol> symbols = new ArrayList<>();
         public final List<String> editableAssets = new ArrayList<>();
     }
@@ -261,9 +271,14 @@ public class ElfArm64Patcher {
 
                         if (name.startsWith("lib/arm64-v8a/") && name.endsWith(".so")) {
                             if (!result.arm64Libs.contains(name)) result.arm64Libs.add(name);
-                            if (entry.getSize() > 64 && entry.getSize() <= 48 * 1024 * 1024) {
-                                byte[] soBytes = readAll(zf.getInputStream(entry));
-                                parseElf64Symbols(name, soBytes, result.symbols);
+                            long sz = entry.getSize();
+                            result.arm64LibSizes.put(name, sz > 0 ? sz : 0L);
+                            // Parse symbols during initial scan for <= 64MB libs (larger libs like 120MB libUE4 parsed on-demand to prevent OOM!)
+                            if (sz > 64 && sz <= 64L * 1024L * 1024L && !isSdkOrUtilityLib(name)) {
+                                try {
+                                    byte[] soBytes = readAll(zf.getInputStream(entry));
+                                    parseElf64Symbols(name, soBytes, result.symbols);
+                                } catch (OutOfMemoryError ignored) {}
                             }
                         } else if ((lower.startsWith("assets/") || lower.startsWith("res/raw/"))
                                 && (lower.endsWith(".json") || lower.endsWith(".xml")
@@ -283,7 +298,14 @@ public class ElfArm64Patcher {
             }
         }
 
-        Collections.sort(result.arm64Libs);
+        Collections.sort(result.arm64Libs, (a, b) -> {
+            long sa = result.arm64LibSizes.containsKey(a) ? result.arm64LibSizes.get(a) : 0L;
+            long sb = result.arm64LibSizes.containsKey(b) ? result.arm64LibSizes.get(b) : 0L;
+            int pa = scoreGameLibrary(a, sa);
+            int pb = scoreGameLibrary(b, sb);
+            if (pa != pb) return Integer.compare(pb, pa);
+            return Long.compare(sb, sa);
+        });
         Collections.sort(result.editableAssets);
         Collections.sort(result.symbols, (a, b) -> {
             boolean aJni = a.name.startsWith("Java_");
@@ -295,6 +317,20 @@ public class ElfArm64Patcher {
     }
 
     public static List<StringXrefHit> scanStringXrefs(String libPath, byte[] data, String keywordCsv) {
+        return scanStringXrefsAdvanced(libPath, data, keywordCsv, false, 600);
+    }
+
+    /**
+     * v7.1 Ultra High-Accuracy ARM64 String XREF Engine:
+     *  - Word-boundary & CamelCase token matching (zero false positives like allocator/Audience/StopRoutine)
+     *  - Filters compiler/LLVM/Voice-SDK/obfuscated noise strings BEFORE adding to lookup table
+     *  - Supports up to 6,000 matched strings across huge 100MB+ .so binaries
+     *  - Resolves ADRP+ADD (up to 6-instruction scheduling gap) AND PC-relative ADR instructions
+     *  - Deduplicates repeated string spam (max 3 XREFs per identical string) & finds enclosing Function Start!
+     */
+    public static List<StringXrefHit> scanStringXrefsAdvanced(
+            String libPath, byte[] data, String keywordCsv, boolean strictWordBoundary, int maxTotalHits
+    ) {
         List<StringXrefHit> hits = new ArrayList<>();
         if (data == null || data.length < 64 || keywordCsv == null || keywordCsv.trim().isEmpty()) return hits;
         if (!isValidArm64Elf(data)) return hits;
@@ -311,6 +347,7 @@ public class ElfArm64Patcher {
         if (loads.isEmpty()) return hits;
 
         Map<Long, String> targetStrings = new HashMap<>();
+        int maxStrings = 6000;
         int start = -1;
         for (int i = 0; i < data.length; i++) {
             int b = data[i] & 0xFF;
@@ -319,16 +356,20 @@ public class ElfArm64Patcher {
             } else {
                 if (b == 0 && start >= 0) {
                     int len = i - start;
-                    if (len >= 3 && len <= 72) {
+                    if (len >= 3 && len <= 96) {
                         String s = new String(data, start, len, StandardCharsets.US_ASCII);
-                        String sl = s.toLowerCase(Locale.US);
-                        for (String k : keys) {
-                            if (sl.contains(k)) {
-                                long va = fileOffsetToVaddr(start, loads);
-                                if (va >= 0 && targetStrings.size() < 400) {
-                                    targetStrings.put(va, s);
+                        if (!isNoiseString(s)) {
+                            for (String k : keys) {
+                                boolean matched = strictWordBoundary
+                                        ? matchesSmartKeyword(s, k)
+                                        : (k.length() <= 4 ? matchesSmartKeyword(s, k) : s.toLowerCase(Locale.US).contains(k));
+                                if (matched) {
+                                    long va = fileOffsetToVaddr(start, loads);
+                                    if (va >= 0 && targetStrings.size() < maxStrings) {
+                                        targetStrings.put(va, s);
+                                    }
+                                    break;
                                 }
-                                break;
                             }
                         }
                     }
@@ -338,39 +379,91 @@ public class ElfArm64Patcher {
         }
         if (targetStrings.isEmpty()) return hits;
 
+        Map<String, Integer> perStringCount = new HashMap<>();
         ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         for (LoadSegment seg : loads) {
-            if ((seg.pFlags & 1) == 0) continue;
+            if ((seg.pFlags & 1) == 0) continue; // executable .text segments only
+            long segStart = seg.pOffset;
             long segEnd = Math.min(data.length, seg.pOffset + seg.pFilesz);
-            int count = (int) ((segEnd - seg.pOffset) / 4);
+            int count = (int) ((segEnd - segStart) / 4);
             for (int idx = 0; idx < count; idx++) {
-                int pos = (int) (seg.pOffset + (long) idx * 4);
+                int pos = (int) (segStart + (long) idx * 4);
                 int insn = buf.getInt(pos);
+                long pc = seg.pVaddr + (long) idx * 4;
+
+                // Pattern 1: ADRP Xd, page + ADD Xd, Xd, #imm12 (up to 6 insns apart)
                 if ((insn & 0x9F000000) == 0x90000000) {
                     long immlo = (insn >>> 29) & 0x3L;
                     long immhi = (insn >>> 5) & 0x7FFFFL;
                     long imm = (immhi << 2) | immlo;
                     if ((imm & (1L << 20)) != 0) imm -= (1L << 21);
-                    long pc = seg.pVaddr + (long) idx * 4;
                     long page = (pc & ~0xFFFL) + (imm << 12);
                     int rd = insn & 0x1F;
 
-                    for (int j = 1; j <= 4 && (idx + j) < count; j++) {
+                    for (int j = 1; j <= 6 && (idx + j) < count; j++) {
                         int ni = buf.getInt(pos + j * 4);
                         if ((ni & 0xFFC00000) == 0x91000000 && ((ni >>> 5) & 0x1F) == rd) {
                             long tgtVa = page + ((ni >>> 10) & 0xFFFL);
                             String matched = targetStrings.get(tgtVa);
                             if (matched != null) {
-                                hits.add(new StringXrefHit(libPath, pos, matched));
-                                if (hits.size() >= 120) return hits;
+                                int seen = perStringCount.containsKey(matched) ? perStringCount.get(matched) : 0;
+                                if (seen < 3) {
+                                    perStringCount.put(matched, seen + 1);
+                                    long funcStart = findEnclosingFunctionStart(buf, segStart, pos);
+                                    hits.add(new StringXrefHit(libPath, pos, funcStart, matched));
+                                    if (hits.size() >= maxTotalHits) return hits;
+                                }
                             }
                             break;
+                        }
+                        // Stop lookahead if rd is overwritten by another instruction
+                        if ((ni & 0x1F) == rd && ((ni & 0x9F000000) == 0x90000000 || (ni & 0x7F000000) == 0x52000000)) {
+                            break;
+                        }
+                    }
+                }
+                // Pattern 2: ADR Xd, #imm21 (short-range PC-relative string address)
+                else if ((insn & 0x9F000000) == 0x10000000) {
+                    long immlo = (insn >>> 29) & 0x3L;
+                    long immhi = (insn >>> 5) & 0x7FFFFL;
+                    long imm = (immhi << 2) | immlo;
+                    if ((imm & (1L << 20)) != 0) imm -= (1L << 21);
+                    long tgtVa = pc + imm;
+                    String matched = targetStrings.get(tgtVa);
+                    if (matched != null) {
+                        int seen = perStringCount.containsKey(matched) ? perStringCount.get(matched) : 0;
+                        if (seen < 3) {
+                            perStringCount.put(matched, seen + 1);
+                            long funcStart = findEnclosingFunctionStart(buf, segStart, pos);
+                            hits.add(new StringXrefHit(libPath, pos, funcStart, matched));
+                            if (hits.size() >= maxTotalHits) return hits;
                         }
                     }
                 }
             }
         }
         return hits;
+    }
+
+    public static long findEnclosingFunctionStart(ByteBuffer buf, long segStart, long hitOff) {
+        long minOff = Math.max(segStart, hitOff - 96L * 4L);
+        for (long off = hitOff; off >= minOff; off -= 4) {
+            int i = buf.getInt((int) off);
+            // PACIASP (0xD503233F) or STP X29, X30, [SP, #-imm]! or STP X?, X?, [SP, #-imm]!
+            if (i == 0xD503233F) return off;
+            if ((i & 0xFFC003E0) == 0xA98003E0) {
+                int rt = i & 31;
+                int rt2 = (i >>> 10) & 31;
+                // Standard callee-saved prologue (X19..X30)
+                if (rt >= 19 || rt2 >= 19) return off;
+            }
+            // SUB SP, SP, #imm followed by STP to SP
+            if ((i & 0xFF0003FF) == 0xD10003FF && off + 4 <= hitOff) {
+                int next = buf.getInt((int) (off + 4));
+                if ((next & 0xFFC003E0) == 0xA90003E0) return off;
+            }
+        }
+        return -1L;
     }
 
     public static List<DisasmLine> disassembleWindow(byte[] data, long centerOffset, int beforeCount, int afterCount) {
@@ -571,7 +664,7 @@ public class ElfArm64Patcher {
         return loads;
     }
 
-    private static void parseElf64Symbols(String libPath, byte[] data, List<ElfSymbol> outSymbols) {
+    public static void parseElf64Symbols(String libPath, byte[] data, List<ElfSymbol> outSymbols) {
         if (!isValidArm64Elf(data)) return;
         ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         long eShoff = buf.getLong(40);
@@ -622,7 +715,7 @@ public class ElfArm64Patcher {
                 long fileOff = vaddrToFileOffset(stValue, loads);
                 if (fileOff < 0 || fileOff + 4 > data.length) continue;
 
-                if (!unique.containsKey(name) && unique.size() < 600) {
+                if (!unique.containsKey(name) && unique.size() < 2000) {
                     unique.put(name, new ElfSymbol(libPath, name, stValue, fileOff, stSize));
                 }
             }
@@ -631,15 +724,13 @@ public class ElfArm64Patcher {
     }
 
     private static boolean isUsefulSymbolName(String name) {
+        if (name == null || name.length() < 4 || isNoiseString(name)) return false;
         if (name.startsWith("Java_")) return true;
-        if (name.startsWith("_Z")) {
-            String l = name.toLowerCase(Locale.US);
-            return l.contains("fuel") || l.contains("health") || l.contains("damage")
-                    || l.contains("die") || l.contains("death") || l.contains("neck")
-                    || l.contains("coin") || l.contains("gem") || l.contains("diamond")
-                    || l.contains("ammo") || l.contains("nitro") || l.contains("boost")
-                    || l.contains("adfree") || l.contains("premium") || l.contains("vip")
-                    || l.contains("god") || l.contains("invinc") || l.contains("unlock");
+        if (name.startsWith("il2cpp_") || name.startsWith("mono_")) return true;
+        for (String[] cat : OFFSET_CATEGORIES) {
+            for (String kw : cat[1].split(",")) {
+                if (matchesSmartKeyword(name, kw.trim())) return true;
+            }
         }
         return false;
     }
@@ -827,20 +918,30 @@ public class ElfArm64Patcher {
 
     public static class CategorizedOffsetHit {
         public final String category;
-        public final String source; // "SYM" or "XREF"
+        public final String source; // "SYM", "XREF", "UE4"
         public final String libPath;
         public final long fileOffset;
+        public final long funcStartOffset;
         public final String name;
 
         public CategorizedOffsetHit(String category, String source, String libPath, long fileOffset, String name) {
+            this(category, source, libPath, fileOffset, -1L, name);
+        }
+
+        public CategorizedOffsetHit(String category, String source, String libPath, long fileOffset, long funcStartOffset, String name) {
             this.category = category;
             this.source = source;
             this.libPath = libPath;
             this.fileOffset = fileOffset;
+            this.funcStartOffset = funcStartOffset;
             this.name = name;
         }
 
         public String displayLine() {
+            if (funcStartOffset >= 0 && funcStartOffset != fileOffset) {
+                return String.format(Locale.US, "[%s | %s] 0x%X (FUNC 0x%X) -> %s",
+                        category, source, fileOffset, funcStartOffset, name);
+            }
             return String.format(Locale.US, "[%s | %s] 0x%X -> %s", category, source, fileOffset, name);
         }
     }
@@ -861,14 +962,189 @@ public class ElfArm64Patcher {
         }
     }
 
+    // Clean, unambiguous gameplay & security keywords (matched via smart CamelCase/word-boundary tokens!)
     public static final String[][] OFFSET_CATEGORIES = {
-        {"Player & Location", "position,coord,transform,teleport,camera,gravity,jump,fly,loc,spawn"},
-        {"Gun & Combat", "weapon,gun,ammo,recoil,firerate,damage,reload,aim,bullet,shoot"},
-        {"Health & Survival", "health,hp,armor,shield,godmode,immortal,die,dead,driver down,head_hit"},
-        {"Car & Vehicle", "vehicle,car,speed,fuel,nitro,torque,engine,boost,wheel,out of fuel"},
-        {"Skins & Economy", "skin,unlock,cosmetic,outfit,coin,gem,vip,pro,shop,money,gold,not enough"},
-        {"Anti-Cheat & Security", "root,frida,magisk,ptrace,debugger,tamper,signature,integrity,ssl,pinning,cheat,ban,emulator"}
+        {"Player & Location", "player,position,location,coords,coordinate,transform,teleport,camera,gravity,jump,spawn,movement,velocity,localplayer,bone,skeleton,head,pelvis"},
+        {"Gun & Combat", "weapon,firearm,ammo,recoil,firerate,damage,reload,bullet,shoot,crosshair,spread,magazine,hitmark,headshot,melee,grenade,scope"},
+        {"Health & Survival", "health,maxhp,curhp,playerhp,armor,shield,godmode,immortal,invincible,dead,death,driver down,head_hit,stamina,revive,heal,medkit,bandage"},
+        {"Car & Vehicle", "vehicle,speed,fuel,nitro,torque,throttle,boost,wheel,suspension,out of fuel,out_of_fuel,horsepower,acceleration,drift,turbo"},
+        {"Skins & Economy", "skin,unlock,unlocked,cosmetic,outfit,coin,coins,gem,gems,diamond,vip,premium,ispro,proversion,shop,money,gold,currency,purchase,adfree,not enough,insufficient"},
+        {"Anti-Cheat & Security", "root,frida,magisk,ptrace,debugger,tamper,signature,integrity,pinning,cheat,emulator,xposed,hookdetect,anogs,tersafe"}
     };
+
+    private static final String[] SDK_UTILITY_LIB_HINTS = {
+        "antsvoice", "voice", "gcloudvoice", "anogs", "tersafe", "tprt", "crash", "bugly",
+        "firebase", "conscrypt", "c++_shared", "sqlite", "ffmpeg", "curl", "ssl", "crypto",
+        "fmod", "wwise", "openal", "protobuf", "mmkv", "xlog", "detormem", "ads", "admob",
+        "applovin", "ironsource", "vungle", "pangle", "mbridge", "bigo", "moloco", "agora",
+        "webrtc", "zlib", "png", "jpeg", "webp", "freetype", "harfbuzz", "icu"
+    };
+
+    public static boolean isSdkOrUtilityLib(String libPathOrName) {
+        if (libPathOrName == null) return false;
+        String lower = libPathOrName.toLowerCase(Locale.US);
+        int slash = lower.lastIndexOf('/');
+        String shortName = slash >= 0 ? lower.substring(slash + 1) : lower;
+        if (shortName.equals("libil2cpp.so") || shortName.equals("libgame.so")
+                || shortName.equals("libue4.so") || shortName.equals("libunreal.so")
+                || shortName.equals("libunity.so") || shortName.equals("libgodot_android.so")
+                || shortName.equals("libapp.so") || shortName.equals("libmain.so")
+                || shortName.equals("libcocos2dcpp.so") || shortName.equals("libcocos2dlua.so")
+                || shortName.equals("libminecraftpe.so")) {
+            return false;
+        }
+        for (String hint : SDK_UTILITY_LIB_HINTS) {
+            if (shortName.contains(hint)) return true;
+        }
+        return false;
+    }
+
+    public static int scoreGameLibrary(String libPath, long sizeBytes) {
+        if (libPath == null) return 0;
+        String lower = libPath.toLowerCase(Locale.US);
+        int slash = lower.lastIndexOf('/');
+        String shortName = slash >= 0 ? lower.substring(slash + 1) : lower;
+
+        // Tier 1: Primary Game Engine Binaries
+        if (shortName.equals("libil2cpp.so")) return 1000;
+        if (shortName.equals("libue4.so") || shortName.equals("libunreal.so")) return 990;
+        if (shortName.equals("libgame.so")) return 980;
+        if (shortName.equals("libminecraftpe.so")) return 975;
+        if (shortName.equals("libgodot_android.so")) return 970;
+        if (shortName.equals("libcocos2dcpp.so") || shortName.equals("libcocos2dlua.so")) return 960;
+        if (shortName.equals("libapp.so")) return 940;
+        if (shortName.equals("libmain.so")) return 920;
+        if (shortName.equals("libunity.so")) return 880;
+
+        // Tier 3: Explicitly demote SDK/Voice/Anti-Cheat/Utility libraries
+        if (isSdkOrUtilityLib(shortName)) {
+            if (shortName.contains("anogs") || shortName.contains("tersafe")) return 120;
+            return 50;
+        }
+
+        // Tier 2: Unknown custom game library — score by size (larger = more likely main game logic)
+        int sizeBonus = (int) Math.min(300L, sizeBytes / (512L * 1024L));
+        return 400 + sizeBonus;
+    }
+
+    public static boolean isNoiseString(String s) {
+        if (s == null || s.length() < 3) return true;
+        String l = s.toLowerCase(Locale.US);
+        // Compiler / C++ STL / LLVM / libc++abi / zlib noise
+        if (l.contains("llvm-project") || l.contains("libcxxabi") || l.contains("itaniu")
+                || l.contains("cxa_") || l.contains("std::") || l.contains("allocator")
+                || l.contains("fallback_malloc") || l.contains("bad_alloc")
+                || l.contains("invalid block") || l.contains("invalid stored block")
+                || l.contains("thread-local") || l.contains("block-literal")
+                || l.contains("unsupported restore location") || l.contains("not enough codes")
+                || l.contains("property_get") || l.contains("libc_malloc")
+                || l.contains(".cpp") || l.contains(".cc") || l.contains(".hpp")
+                || l.endsWith(".h") || l.startsWith("/usr/") || l.startsWith("out/")
+                || l.startsWith("../") || l.contains("ndk/sources")) {
+            return true;
+        }
+        // Voice Chat / Audio SDK noise
+        if (l.contains("antsvoice") || l.contains("voiceengine") || l.contains("karaoke")
+                || l.contains("bluetoothsco") || l.contains("audiodevice")) {
+            return true;
+        }
+        // Obfuscated / encrypted garbage strings (high ratio of weird punctuation like } { ] [ \ ^ | ~)
+        int weird = 0;
+        int letters = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+                letters++;
+            } else if (c == '{' || c == '}' || c == '[' || c == ']' || c == '\\'
+                    || c == '^' || c == '|' || c == '~' || c == '`' || c == ';') {
+                weird++;
+            }
+        }
+        if (letters < 3) return true;
+        if (weird >= 3 || (weird * 4 > s.length())) return true;
+        return false;
+    }
+
+    /**
+     * Smart CamelCase + snake_case + word-boundary matcher:
+     *   matchesSmartKeyword("SetAudience", "die") -> FALSE!
+     *   matchesSmartKeyword("StopRoutine", "pro") -> FALSE!
+     *   matchesSmartKeyword("std::allocator<T>", "loc") -> FALSE!
+     *   matchesSmartKeyword("GetPlayerHealth", "health") -> TRUE!
+     *   matchesSmartKeyword("WEAPON_DURABILITY_ZERO", "weapon") -> TRUE!
+     *   matchesSmartKeyword("isDriverDead", "dead") -> TRUE!
+     */
+    public static boolean matchesSmartKeyword(String text, String keyword) {
+        if (text == null || keyword == null || keyword.isEmpty()) return false;
+        String kw = keyword.trim().toLowerCase(Locale.US);
+        if (kw.isEmpty()) return false;
+
+        String tl = text.toLowerCase(Locale.US);
+        if (tl.equals(kw)) return true;
+
+        // Multi-word phrase (e.g. "not enough", "out of fuel", "driver down")
+        if (kw.contains(" ") || kw.contains("_")) {
+            return tl.contains(kw);
+        }
+
+        int n = text.length();
+        // Pass 1: Whole identifier tokens (split only on non-alnum) -> catches GWorld, FNamePool, GodMode, MaxHP, PlayerController!
+        int idStart = -1;
+        for (int i = 0; i <= n; i++) {
+            char c = (i < n) ? text.charAt(i) : '_';
+            boolean isAlnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            if (!isAlnum) {
+                if (idStart >= 0) {
+                    int idLen = i - idStart;
+                    if (idLen >= kw.length()) {
+                        String ident = text.substring(idStart, i).toLowerCase(Locale.US);
+                        if (ident.equals(kw)) return true;
+                        if (kw.length() >= 5 && (ident.startsWith(kw) || ident.endsWith(kw) || (kw.length() >= 6 && ident.contains(kw)))) {
+                            return true;
+                        }
+                    }
+                    idStart = -1;
+                }
+            } else if (idStart < 0) {
+                idStart = i;
+            }
+        }
+
+        // Pass 2: Tokenize text on non-alphanumeric separators AND CamelCase transitions!
+        int tokStart = -1;
+        for (int i = 0; i <= n; i++) {
+            char c = (i < n) ? text.charAt(i) : '_';
+            boolean isAlnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            boolean camelSplit = false;
+            if (isAlnum && tokStart >= 0 && i > tokStart) {
+                char prev = text.charAt(i - 1);
+                boolean prevLower = (prev >= 'a' && prev <= 'z');
+                boolean curUpper = (c >= 'A' && c <= 'Z');
+                boolean prevUpper = (prev >= 'A' && prev <= 'Z');
+                boolean nextLower = (i + 1 < n) && (text.charAt(i + 1) >= 'a' && text.charAt(i + 1) <= 'z');
+                if ((prevLower && curUpper) || (prevUpper && curUpper && nextLower)) {
+                    camelSplit = true;
+                }
+            }
+            if (!isAlnum || camelSplit) {
+                if (tokStart >= 0) {
+                    int tLen = i - tokStart;
+                    if (tLen >= kw.length()) {
+                        String tok = text.substring(tokStart, i).toLowerCase(Locale.US);
+                        if (tok.equals(kw)) return true;
+                        // Allow plural/simple suffix for longer keywords (e.g. "coins", "weapons", "vehicles", "unlocked", "shooting")
+                        if (kw.length() >= 4 && tok.startsWith(kw) && tok.length() <= kw.length() + 3) {
+                            return true;
+                        }
+                    }
+                    tokStart = camelSplit ? i : -1;
+                }
+            } else if (tokStart < 0) {
+                tokStart = i;
+            }
+        }
+        return false;
+    }
 
     public static Map<String, List<CategorizedOffsetHit>> scanCategorizedOffsets(
             String libPath, byte[] soData, List<ElfSymbol> symbols
@@ -877,45 +1153,72 @@ public class ElfArm64Patcher {
         for (String[] c : OFFSET_CATEGORIES) map.put(c[0], new ArrayList<>());
         if (soData == null || !isValidArm64Elf(soData)) return map;
 
-        // 1. Match ELF64 Symbols first
+        // On-demand ELF symbol parse if this library wasn't pre-scanned (e.g. > 64MB libUE4.so / libil2cpp.so)
+        List<ElfSymbol> effectiveSymbols = new ArrayList<>();
         if (symbols != null) {
-            for (ElfSymbol sym : symbols) {
-                if (!libPath.equals(sym.libPath)) continue;
-                String sl = sym.name.toLowerCase(Locale.US);
-                for (String[] cat : OFFSET_CATEGORIES) {
-                    List<CategorizedOffsetHit> list = map.get(cat[0]);
-                    if (list == null || list.size() >= 80) continue;
-                    for (String kw : cat[1].split(",")) {
-                        if (sl.contains(kw)) {
-                            list.add(new CategorizedOffsetHit(cat[0], "SYM", libPath, sym.fileOffset, sym.name));
-                            break;
-                        }
+            for (ElfSymbol s : symbols) {
+                if (libPath.equals(s.libPath)) effectiveSymbols.add(s);
+            }
+        }
+        if (effectiveSymbols.isEmpty()) {
+            try {
+                parseElf64Symbols(libPath, soData, effectiveSymbols);
+            } catch (Throwable ignored) {}
+        }
+
+        // 1. Match ELF64 Symbols using smart word-boundary tokens
+        for (ElfSymbol sym : effectiveSymbols) {
+            if (isNoiseString(sym.name)) continue;
+            for (String[] cat : OFFSET_CATEGORIES) {
+                List<CategorizedOffsetHit> list = map.get(cat[0]);
+                if (list == null || list.size() >= 80) continue;
+                for (String kw : cat[1].split(",")) {
+                    if (matchesSmartKeyword(sym.name, kw)) {
+                        list.add(new CategorizedOffsetHit(cat[0], "SYM", libPath, sym.fileOffset, sym.fileOffset, sym.name));
+                        break;
                     }
                 }
             }
         }
 
-        // 2. Match ARM64 String XREFs across all categories (works even on stripped C++ .so!)
+        // 2. Match ARM64 String XREFs with strict word-boundary + noise filter + balanced per-category cap!
         StringBuilder allKw = new StringBuilder();
         for (String[] cat : OFFSET_CATEGORIES) {
             if (allKw.length() > 0) allKw.append(",");
             allKw.append(cat[1]);
         }
-        List<StringXrefHit> xrefs = scanStringXrefs(libPath, soData, allKw.toString());
+        List<StringXrefHit> xrefs = scanStringXrefsAdvanced(libPath, soData, allKw.toString(), true, 900);
         for (StringXrefHit hit : xrefs) {
-            String sl = hit.matchedString.toLowerCase(Locale.US);
             for (String[] cat : OFFSET_CATEGORIES) {
                 List<CategorizedOffsetHit> list = map.get(cat[0]);
                 if (list == null || list.size() >= 100) continue;
                 for (String kw : cat[1].split(",")) {
-                    if (sl.contains(kw)) {
-                        list.add(new CategorizedOffsetHit(cat[0], "XREF", libPath, hit.codeFileOffset, "\"" + hit.matchedString + "\""));
+                    if (matchesSmartKeyword(hit.matchedString, kw)) {
+                        list.add(new CategorizedOffsetHit(
+                                cat[0], "XREF", libPath, hit.codeFileOffset, hit.funcStartOffset,
+                                "\"" + hit.matchedString + "\""));
                         break;
                     }
                 }
             }
         }
         return map;
+    }
+
+    /**
+     * v7.1 Offline Unreal Engine (libUE4.so / libUnreal.so) Global Anchor Scanner:
+     * Locates static string XREFs & enclosing functions for GWorld, GNames/FNamePool, GUObjectArray,
+     * LocalPlayers, PlayerController, AcknowledgedPawn, ViewMatrix & SkeletalMesh/BoneArray.
+     */
+    public static List<CategorizedOffsetHit> scanUe4StaticAnchors(String libPath, byte[] soData) {
+        List<CategorizedOffsetHit> out = new ArrayList<>();
+        if (soData == null || !isValidArm64Elf(soData)) return out;
+        String ue4Keys = "GWorld,FNamePool,GUObjectArray,FUObjectArray,BaseEngine,GameViewport,LocalPlayers,PlayerController,AcknowledgedPawn,ComponentToWorld,BoneArray,SkeletalMesh,PersistentLevel,ActorArray,Canvas,ViewMatrix";
+        List<StringXrefHit> hits = scanStringXrefsAdvanced(libPath, soData, ue4Keys, true, 250);
+        for (StringXrefHit h : hits) {
+            out.add(new CategorizedOffsetHit("UE4 Globals", "UE4", libPath, h.codeFileOffset, h.funcStartOffset, "\"" + h.matchedString + "\""));
+        }
+        return out;
     }
 
     /**

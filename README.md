@@ -1,17 +1,17 @@
-# Detor APK Tool v7.0 Ultra (Pro Lab Studio)
+# Detor APK Tool v7.1 Ultra (Pro Lab Studio)
 
-Full-featured Android **Reverse-Engineering, `.so` Offset Dumper, Safe Offset Patcher, Floating Mod Menu Builder, No-Root RAM Scanner & Universal APK Modding Suite**.
+Universal Android **High-Accuracy `.so` Offset Dumper, Safe Offset Patcher, Floating Mod Menu Builder, No-Root RAM Scanner, File Explorer & 1-Click Modder**.
 
 Built by **@iTsDetor** | **@DetorLab**
 
-## Clean Modular Navigation (v7.0 Ultra)
-- **Scanner:** APK Security, SDK, Permissions, Manifest & URL Scanner.
-- **Modder:** 1-Click Universal Modder (No Ads, Coins/Gems, Free Shop, God Mode, VIP/Pro, Manual DEX Browser, Manual Ad SDKs/Hosts), APK Cloner & Branding Editor, APK Diff Checker.
-- **Pro Lab (Dedicated 4-Tab Studio):**
-  - **1. Dumper:** Automatic **Engine & Anti-Cheat / Protection Analyzer** (Unity IL2CPP/Mono, Unreal, Cocos2d-x, Godot, Flutter + Tencent/PairIP/Packer/RootBeer verdict), **Categorized Game Offset Dumper** (6 categories including Anti-Cheat & Security), **Unity `global-metadata.dat` Reader**, **`dump.cs` Importer**, **ELF64 Symbols**, **ARM64 String XREF**, **AOB Hex Pattern Scanner**, and **`.h` C++ Header / `.txt` Dump Exporters**.
-  - **2. Patcher:** **ARM64 Smart ASM Builder** (Int32, Float `FMOV S0`, Branch `B`, NOP Slide), **Live Disassembler**, **Multi-Line Batch Offset Importer**, **Safe Original-Bytes Guard**, **Pre-Patch Before/After Verification**, **Safe Patch Offsets Only**, **Export Standalone `.so`**, **Light Anti-Debug/Tamper Bypass**, and shortcut to Classic Anti-Split/Ad Patcher.
-  - **3. Mod Menu:** **Floating Mod Menu Builder Studio** with custom Title, Author Credit, **5 Live Neon Themes** (Emerald, Cyan, Purple, Amber, Crimson), per-switch **Auto-Apply on Launch** toggle, live ARM64 `mprotect` ON/OFF byte-swap + original byte restoration.
-  - **4. RAM Lab:** 1-Tap **No-Root In-Game RAM Scanner Injector (`libdetormem.so`)**, **Direct Game Launcher + External Floating Bubble**, and **Built-In Runtime Offset Calculator** (`FoundAddr - LibBase -> Send to Patcher`).
-- **AdShield:** Local DNS VPN AdBlocker.
-- **Apps:** Installed App Manager with 1-tap `Scan`, `Pro Lab`, and `Universal Anti-Split`.
-- **Top Bar:** Interactive **APK File Explorer / Code Editor / Hex Viewer**, Custom Keystore Manager, Settings.
+## What's Fixed & Upgraded in v7.1 Ultra
+1. **Zero False-Positive Smart Dumper (`ElfArm64Patcher` + `UnityMetadataParser`):**
+   - **CamelCase & Word-Boundary Token Matcher:** Eliminates substring junk like `std::allocator` (`loc`), `SetAudience` (`die`), `StopRoutine` / `llvm-project` (`pro`), `AntsVoiceEngine` (`engine`), and encrypted garbage strings.
+   - **Compiler / LLVM / Voice SDK Noise Filter:** Automatically strips C++ STL, libc++abi, zlib, and Voice SDK noise before building XREF lookup tables.
+2. **Smart Game-Engine `.so` Auto-Priority:**
+   - Automatically selects primary game binaries (`libil2cpp.so`, `libUE4.so`, `libUnreal.so`, `libgame.so`, `libgodot_android.so`, `libminecraftpe.so`, `libapp.so`) and demotes SDK/Voice/Utility libs (`libAntsVoice.so`, `libfirebase*`, etc.) — showing exact `.so` file sizes and `[MAIN]` / `[SDK/UTIL]` tags in the library picker.
+3. **Full Large-Binary Coverage (100 MB+ `.so` Support):**
+   - Increased XREF string lookup capacity from 400 to **6,000** filtered strings, 6-instruction `ADRP+ADD` lookahead + PC-relative `ADR` decoding, per-string deduplication (max 3 hits per string), and graceful on-demand symbol parsing for huge libraries without OOM.
+4. **Enclosing Function Start Detection + UE4 Global Anchors:**
+   - Automatically traces ARM64 function prologues (`PACIASP` / `STP X29, X30`) so tapping any dumped XREF lets you load either the **Function Start (`FUNC 0x...`)** or the **Exact XREF Line**.
+   - Adds **UE4 Static Global Anchors** (`GWorld`, `FNamePool`, `GUObjectArray`, `LocalPlayers`, `PlayerController`, `BoneArray`, `ComponentToWorld`) when inspecting `libUE4.so` / `libUnreal.so`.

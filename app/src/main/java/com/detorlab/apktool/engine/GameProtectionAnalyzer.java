@@ -6,6 +6,9 @@ import com.detorlab.apktool.model.ApkEntryInfo;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -63,6 +66,7 @@ public class GameProtectionAnalyzer {
         boolean hasHeavyAntiCheat = false, hasLightIntegrity = false;
 
         Set<String> protSet = new LinkedHashSet<>();
+        Map<String, Long> arm64Sizes = new HashMap<>();
         for (ApkEntryInfo e : entries) {
             String p = e.path;
             String pl = p.toLowerCase(Locale.US);
@@ -112,9 +116,12 @@ public class GameProtectionAnalyzer {
                     hasLightIntegrity = true;
                 }
 
-                // Track primary arm64 game/app libraries
-                if (pl.startsWith("lib/arm64-v8a/") && isPrimaryCandidate(libName) && !rep.primarySoLibs.contains(p)) {
-                    rep.primarySoLibs.add(p);
+                // Track arm64 library sizes & rank by game-engine priority
+                if (pl.startsWith("lib/arm64-v8a/")) {
+                    arm64Sizes.put(p, e.uncompressedSize);
+                    if (isPrimaryCandidate(libName) && !rep.primarySoLibs.contains(p)) {
+                        rep.primarySoLibs.add(p);
+                    }
                 }
             }
 
@@ -143,6 +150,14 @@ public class GameProtectionAnalyzer {
             rep.engineName = "Native C/C++ + Java";
         }
 
+        Collections.sort(rep.primarySoLibs, (a, b) -> {
+            long sa = arm64Sizes.containsKey(a) ? arm64Sizes.get(a) : 0L;
+            long sb = arm64Sizes.containsKey(b) ? arm64Sizes.get(b) : 0L;
+            int pa = ElfArm64Patcher.scoreGameLibrary(a, sa);
+            int pb = ElfArm64Patcher.scoreGameLibrary(b, sb);
+            if (pa != pb) return Integer.compare(pb, pa);
+            return Long.compare(sb, sa);
+        });
         rep.detectedProtections.addAll(protSet);
 
         if (hasHeavyAntiCheat) {
@@ -168,8 +183,6 @@ public class GameProtectionAnalyzer {
                 || libName.equals("libgodot_android.so")) {
             return true;
         }
-        return !libName.contains("ads") && !libName.contains("crash") && !libName.contains("firebase")
-                && !libName.contains("conscrypt") && !libName.contains("c++_shared")
-                && !libName.contains("detormem") && !libName.contains("sqlite");
+        return !ElfArm64Patcher.isSdkOrUtilityLib(libName);
     }
 }
