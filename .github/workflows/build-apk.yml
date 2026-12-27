@@ -26,7 +26,33 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Compile SigKill PMS Hook Payload (sigkill_hook.dex)
+      - name: Compile ARM64 Native Memory Scanner Payload (libdetormem_arm64.so)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          CLANG_BIN=""
+          for base in "${ANDROID_NDK_LATEST_HOME:-}" "${ANDROID_NDK_HOME:-}" "${SDK_DIR}/ndk"/*; do
+            if [ -d "$base" ]; then
+              FOUND=$(find "$base" -maxdepth 6 -name 'aarch64-linux-android21-clang++' 2>/dev/null | head -n 1 || true)
+              if [ -n "$FOUND" ] && [ -x "$FOUND" ]; then
+                CLANG_BIN="$FOUND"
+                break
+              fi
+            fi
+          done
+          if [ -z "$CLANG_BIN" ]; then
+            echo "Installing Android NDK via sdkmanager..."
+            yes | "${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" >/dev/null
+            CLANG_BIN=$(find "${SDK_DIR}/ndk" -name 'aarch64-linux-android21-clang++' | head -n 1)
+          fi
+          echo "Using NDK clang++: $CLANG_BIN"
+          mkdir -p app/src/main/assets
+          "$CLANG_BIN" -std=c++14 -shared -fPIC -O2 -Wall \
+            memscanner_src/detormem.cpp \
+            -o app/src/main/assets/libdetormem_arm64.so \
+            -llog -pthread
+          ls -lh app/src/main/assets/libdetormem_arm64.so
+
+      - name: Compile SigKill + In-Game Floating MemScanner Payload (sigkill_hook.dex)
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ANDROID_JAR=$(ls -1 "${SDK_DIR}/platforms"/android-*/android.jar | sort -V | tail -n 1)
@@ -60,13 +86,13 @@ jobs:
       - name: Rename Output APKs
         run: |
           mkdir -p output-apks
-          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v5.0-Pro-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v5.0-Pro-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v6.0-Ultra-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v6.0-Ultra-release.apk
           ls -lh output-apks/
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DetorAPKTool-v5.0-Pro-APKs
+          name: DetorAPKTool-v6.0-Ultra-APKs
           path: output-apks/*.apk
           retention-days: 30

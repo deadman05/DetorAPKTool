@@ -136,7 +136,7 @@ public class ApkRepackerSigner {
                 axOpts.newVersionCode = options.newVersionCode;
                 axOpts.removePermissions.addAll(options.removePermissions);
 
-                if (options.killSignature && origSigBase64 != null) {
+                if ((options.killSignature && origSigBase64 != null) || options.injectMemScanner) {
                     axOpts.injectApplicationClass = SigKillInjector.PROXY_APP_CLASS;
                 }
 
@@ -377,6 +377,22 @@ public class ApkRepackerSigner {
                     }
                 }
 
+                // 4c. v6.0 Ultra: Inject No-Root In-Game Floating Memory Scanner (lib/arm64-v8a/libdetormem.so)
+                if (options.injectMemScanner) {
+                    try (InputStream mis = context.getAssets().open("libdetormem_arm64.so")) {
+                        byte[] memSo = readStreamAll(mis);
+                        String memEntry = "lib/arm64-v8a/libdetormem.so";
+                        if (!writtenEntries.contains(memEntry)) {
+                            writeAlignedBytesEntry(zos, cos, memEntry, memSo, true, options.alignAndSign ? 4096 : 0);
+                            writtenEntries.add(memEntry);
+                            log.onLog("[MemScanner] Injected No-Root Floating RAM Scanner -> " + memEntry
+                                    + " (" + FileHelper.formatSize(memSo.length) + ")");
+                        }
+                    } catch (Exception me) {
+                        log.onLog("[MemScanner WARN] Could not inject libdetormem_arm64.so: " + me.getMessage());
+                    }
+                }
+
                 // 5. Inject customized SigKill PMS Hook & One-Shot IAP Runtime DEX
                 boolean needsOneShotRuntime = options.needsRuntimeHelperDex();
                 if ((sigKillManifestHooked && origSigBase64 != null) || needsOneShotRuntime) {
@@ -389,6 +405,7 @@ public class ApkRepackerSigner {
                             (sigKillManifestHooked && origSigBase64 != null) ? origSigBase64 : "",
                             sigKillManifestHooked ? origAppClass : null,
                             options.customToastMsg,
+                            options.injectMemScanner,
                             hookDexFile);
                     writeAlignedFileEntry(zos, cos, hookDexName, hookDexFile, false, 0);
                     writtenEntries.add(hookDexName);

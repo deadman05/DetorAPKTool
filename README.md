@@ -1,22 +1,20 @@
-# Detor APK Tool v5.0 Pro
+# Detor APK Tool v6.0 Ultra
 
-Universal, Pro-Level Android **Auto + Manual APK Modding, Cloning, File Editing & ARM64 Native Offset Suite**.
+Next-Level Android **Static `.so` Offset Dumper, Safe Offset Patcher, Unity `global-metadata.dat` Reader, AOB Pattern Scanner, No-Root In-Game Floating Memory Scanner (`libdetormem.so`), Direct Game Launcher & Full APK Modding Suite**.
 
 Built by **@iTsDetor** | **@DetorLab**
 
-## Complete v5.0 Pro Feature Suite
-1. **Ads Remove (Auto + Manual):**
-   - Auto DEX Ad SDK stubbing (16+ networks), Ad URL neutralization, Manifest ad component disabling, Telegram popup blocker, and Local DNS VPN AdShield.
-   - **Manual Ad SDKs & Custom Hosts Picker:** Detect present Ad SDKs in the target APK, toggle any individual network ON/OFF, and add custom tracking/ad domains.
-2. **Coins / Gems / Pro Unlock (Auto + Manual DEX Browser):**
-   - Auto SmartScan with Billing SDK Junk Filter, One-Shot IAP anti-popup-loop grants, Free Shop purchase hook, Dark Card Hook Picker, and Asset JSON price/reward patching.
-   - **Manual DEX Method Browser (`DexBrowserEngine`):** Live-search ALL classes & methods across `classes*.dex` and set exact per-method overrides (`TRUE`, `FALSE`, Custom `int`/`long`/`float`/`double`, One-Shot Currency, Free Shop, or `VOID/NOP`).
-3. **Easy Clone + Full Identity & Manifest Editor:**
-   - **1-Tap Clone Presets** (`Clone 1`, `Clone 2`, `Clone 3`) with automatic `android:authorities` and package-permission rewriting for zero dual-install conflicts.
-   - App Name, Package ID, Version Name/Code, Custom Launcher Icon PNG, Permission Remover, DEX String Search & Replace, plus `Debuggable`, `AllowBackup`, `FLAG_SECURE` bypass, and unified 1-Click merge.
-4. **Interactive APK File Explorer, Code Editor & Hex Viewer:**
-   - Browse all APK/split entries, open text/code files (`.json`, `.xml`, `.txt`, `.plist`, `.js`, `.html`, `.cfg`, `.ini`, `.yaml`, `.csv`, `.smali`) in a full-screen editor with Find & Replace, inspect binaries in a **Hex Viewer** (with Jump-to-Offset), **Add New Files**, **Replace**, **Extract**, or **Delete** entries, and build directly into a signed Universal APK.
-5. **Native `.so` Offsets (Auto + Manual + ASM Builder + Unity `dump.cs`):**
-   - Expanded universal ARM64 String XREF Auto-Discovery, live ARM64 Disassembler, Custom JSON Hook Packs, and **Interactive Queue Manager** (edit or delete individual offsets).
-   - **ARM64 Smart ASM Builder:** Generates exact little-endian ARM64 hex for Custom Int32, Custom Float (`FMOV S0, W0`), Unconditional Branch (`B target`), and NOP Slides.
-   - **Unity `libil2cpp.so` (`dump.cs`) Importer:** Parses Il2CppDumper `dump.cs` files for instant live search and 1-tap offset loading.
+## What's New in v6.0 Ultra
+1. **Categorized `.so` Offset Dumper (Direct APK Select):**
+   - Scans ELF64 ARM64 `.so` symbols and string XREFs directly from APK/splits and sorts offsets into 5 game categories: **Player & Location**, **Gun & Combat**, **Health & Survival**, **Car & Vehicle**, and **Skins & Economy**, with 1-tap Disasm & `.txt` Dump Export.
+2. **Safe Offset Patcher (Zero Extra Changes):**
+   - **Pre-Patch Verification Report:** Validates ELF64 magic, bounds, 4-byte ARM64 alignment, and prints full **BEFORE vs AFTER ARM64 Disassembly** for every offset before patching.
+   - **Safe Patch Offsets Only:** Patches ONLY your `.so` offsets (leaving DEX, Manifest & Assets untouched), preserves 4096-byte alignment, re-signs cleanly, or exports the patched standalone `.so` directly.
+3. **Built-In Unity `global-metadata.dat` Reader & AOB Hex Pattern Scanner:**
+   - Parses Unity IL2CPP `global-metadata.dat` directly inside the app (no PC needed) to search class/method identifiers and jump straight to ARM64 XREF scans.
+   - Scans ARM64 `.so` libraries with `??` wildcard hex byte patterns (AOB) to find updated offsets instantly.
+4. **No-Root In-Game Floating Memory Scanner (`libdetormem.so` + `DetorMemOverlay`):**
+   - 1-Tap injects our native C++ ARM64 scanner (`libdetormem.so`) + draggable dark-mode overlay directly into any target game APK (zero Root and zero `SYSTEM_ALERT_WINDOW` required!).
+   - Live Exact Search (`Int32`, `Float`, `Int64`, `Double`), Fuzzy Unknown Search (`Inc +`, `Dec -`, `Changed`, `Same`), Live Value Edit, Value Freeze, Live Hex Dump, and automatic `lib*.so + 0xOFFSET` calculation!
+5. **External Floating Window + Direct Game Launcher (`FloatingToolService`):**
+   - Launch installed games directly from Detor APK Tool with a floating overlay bubble featuring Root `/proc/<pid>/maps` `.so` base scanner, Live Offset Calculator, and ARM64 Quick Hex Generator.

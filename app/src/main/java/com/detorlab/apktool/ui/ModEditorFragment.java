@@ -27,7 +27,14 @@ import com.detorlab.apktool.engine.ApkRepackerSigner;
 import com.detorlab.apktool.engine.ApkScanner;
 import com.detorlab.apktool.engine.DexAdPatcher;
 import com.detorlab.apktool.engine.DexBrowserEngine;
+import com.detorlab.apktool.engine.FloatingToolService;
 import com.detorlab.apktool.engine.Il2cppDumpParser;
+import com.detorlab.apktool.engine.UnityMetadataParser;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.widget.ScrollView;
 import com.detorlab.apktool.engine.CustomHookStore;
 import com.detorlab.apktool.engine.ElfArm64Patcher;
 import com.detorlab.apktool.engine.NativeAutoHookEngine;
@@ -67,7 +74,7 @@ public class ModEditorFragment extends Fragment {
     private TextView tvNativeTarget, tvNativeQueueSummary, tvAssetEditorSummary;
     private EditText etNativeOffset, etNativeCustomHex;
     private MaterialButton btnPickNativeSymbol, btnPickNativeLib, btnPickArm64Preset, btnBuildNativeApk, btnSelectIapHooksDialog, btnPickAutoNativeHooks1Click;
-    private CheckBox cbAutoNative1Click, cbQuickClone1Click, cbNativeInclude1Click, cbNativeQuickClone;
+    private CheckBox cbAutoNative1Click, cbInjectMemScanner1Click, cbQuickClone1Click, cbNativeInclude1Click, cbInjectMemScanner, cbNativeQuickClone;
     private CheckBox cbEditorDebuggable, cbEditorAllowBackup, cbEditorFlagSecure, cbEditorInclude1Click;
     private final Map<String, String> manualDexMethodMods = new LinkedHashMap<>();
     private final Map<String, String> manualDexMethodValues = new LinkedHashMap<>();
@@ -322,6 +329,8 @@ public class ModEditorFragment extends Fragment {
         btnPickAutoNativeHooks1Click = v.findViewById(R.id.btnPickAutoNativeHooks1Click);
         cbQuickClone1Click = v.findViewById(R.id.cbQuickClone1Click);
         cbNativeInclude1Click = v.findViewById(R.id.cbNativeInclude1Click);
+        cbInjectMemScanner1Click = v.findViewById(R.id.cbInjectMemScanner1Click);
+        cbInjectMemScanner = v.findViewById(R.id.cbInjectMemScanner);
         cbNativeQuickClone = v.findViewById(R.id.cbNativeQuickClone);
 
         modderTabs.addTab(modderTabs.newTab().setText("1-Click"));
@@ -396,6 +405,12 @@ public class ModEditorFragment extends Fragment {
         v.findViewById(R.id.btnManualAdConfig).setOnClickListener(view -> openManualAdConfigDialog());
         v.findViewById(R.id.btnArm64AsmBuilder).setOnClickListener(view -> openArm64AsmBuilderDialog());
         v.findViewById(R.id.btnImportDumpCs).setOnClickListener(view -> openImportDumpCsPrompt());
+        v.findViewById(R.id.btnCategoryOffsetDumper).setOnClickListener(view -> runCategorizedOffsetDumper());
+        v.findViewById(R.id.btnUnityMetadataRead).setOnClickListener(view -> runUnityMetadataParser());
+        v.findViewById(R.id.btnAobPatternScan).setOnClickListener(view -> openAobPatternPrompt());
+        v.findViewById(R.id.btnLaunchFloatGame).setOnClickListener(view -> launchGameWithFloatingOverlay());
+        v.findViewById(R.id.btnSafePatchOffsetsOnly).setOnClickListener(view -> openSafePatchOffsetsOnlyFlow());
+        v.findViewById(R.id.btnExportPatchedSo).setOnClickListener(view -> exportPatchedStandaloneSo());
         v.findViewById(R.id.btnManageNativeQueue).setOnClickListener(view -> openManageQueueDialog());
         tvNativeQueueSummary.setOnClickListener(view -> openManageQueueDialog());
         v.findViewById(R.id.btnPresetClone1).setOnClickListener(view -> applyQuickClonePreset(1));
@@ -639,8 +654,9 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         final boolean autoNative1Click = cbAutoNative1Click != null && cbAutoNative1Click.isChecked();
+        final boolean injectMem1Click = cbInjectMemScanner1Click != null && cbInjectMemScanner1Click.isChecked();
         final boolean quickClone1Click = cbQuickClone1Click != null && cbQuickClone1Click.isChecked();
-        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty() && manualDexMethodMods.isEmpty() && SharedApkState.getPendingEditCount() == 0) {
+        if (!modNoAds && !modCoins && !modGod && !modPro && !modAmmoFuel && !modBypass && !userCustomizedManualHooks && !autoNative1Click && !injectMem1Click && nativePatchQueue.isEmpty() && customAssetQueue.isEmpty() && manualDexMethodMods.isEmpty() && SharedApkState.getPendingEditCount() == 0) {
             Toast.makeText(getContext(), "Kam se kam 1 mod button ON karein", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -653,7 +669,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v5.0 Pro] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v6.0 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -680,6 +696,7 @@ public class ModEditorFragment extends Fragment {
                 opts.zeroAssetPrices = modCoins;
                 opts.boostAssetRewards = modCoins;
                 opts.boostPlayerAssetHealth = modGod;
+                opts.injectMemScanner = injectMem1Click;
                 opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
                 opts.customBlockedAdHosts.addAll(customBlockedAdHosts);
                 opts.customMethodMods.putAll(manualDexMethodMods);
@@ -1282,7 +1299,8 @@ public class ModEditorFragment extends Fragment {
             Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (nativePatchQueue.isEmpty() && customAssetQueue.isEmpty()) {
+        boolean wantMem = (cbInjectMemScanner != null && cbInjectMemScanner.isChecked());
+        if (nativePatchQueue.isEmpty() && customAssetQueue.isEmpty() && SharedApkState.getPendingEditCount() == 0 && !wantMem) {
             Toast.makeText(getContext(), "Pehle kam se kam 1 Native .so patch ya Asset edit queue karein", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1298,7 +1316,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[Unified v5.0 Pro] Building Universal APK -> Native:" + nativePatchQueue.size()
+        tvModConsole.setText("[Unified v6.0 Ultra] Building Universal APK -> Native:" + nativePatchQueue.size()
                 + " | Assets:" + customAssetQueue.size()
                 + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
@@ -1309,6 +1327,8 @@ public class ModEditorFragment extends Fragment {
                 opts.killSignature = true;
                 opts.alignAndSign = true;
                 opts.nativePatches.addAll(nativePatchQueue);
+                opts.injectMemScanner = (cbInjectMemScanner != null && cbInjectMemScanner.isChecked())
+                        || (cbInjectMemScanner1Click != null && cbInjectMemScanner1Click.isChecked());
                 opts.customAssetOverrides.putAll(customAssetQueue);
 
                 opts.excludedAdSdkPrefixes.addAll(excludedAdSdkPrefixes);
@@ -1589,7 +1609,7 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         progressModScan.setVisibility(View.VISIBLE);
-        appendConsole("[AutoNative v5.0 Pro] Auto-discovering Important, Extra & Custom ARM64 hooks...");
+        appendConsole("[AutoNative v6.0 Ultra] Auto-discovering Important, Extra & Custom ARM64 hooks...");
         executor.execute(() -> {
             try {
                 if (lastNativeScan == null || !target.equals(lastAutoNativeFile)) {
@@ -2419,6 +2439,469 @@ public class ModEditorFragment extends Fragment {
                 })
                 .setNegativeButton("Close", null)
                 .show();
+    }
+
+
+    // ==================== v6.0 ULTRA: CATEGORIZED GAME OFFSET DUMPER ====================
+    private void runCategorizedOffsetDumper() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        progressModScan.setVisibility(View.VISIBLE);
+        appendConsole("[OffsetDumper v6.0] Scanning .so for Player/Location, Gun, Health, Vehicle & Skins offsets...");
+        executor.execute(() -> {
+            try {
+                if (lastNativeScan == null) {
+                    lastNativeScan = ElfArm64Patcher.scanNativeAndAssets(
+                            requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                }
+                if (lastNativeScan.arm64Libs.isEmpty()) {
+                    runOnUi(() -> {
+                        progressModScan.setVisibility(View.GONE);
+                        Toast.makeText(getContext(), "Is APK mein koi ARM64 .so library nahi mili", Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                if (selectedNativeLibPath == null || selectedNativeLibPath.isEmpty()) {
+                    selectedNativeLibPath = lastNativeScan.arm64Libs.get(0);
+                }
+                final String libPath = selectedNativeLibPath;
+                byte[] soData = ElfArm64Patcher.readEntryFromBundle(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(), libPath);
+                Map<String, List<ElfArm64Patcher.CategorizedOffsetHit>> grouped =
+                        ElfArm64Patcher.scanCategorizedOffsets(libPath, soData, lastNativeScan.symbols);
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    showCategorizedOffsetPicker(libPath, grouped);
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    appendConsole("[OffsetDumper ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "Dump error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void showCategorizedOffsetPicker(
+            String libPath, Map<String, List<ElfArm64Patcher.CategorizedOffsetHit>> grouped
+    ) {
+        List<String> catNames = new ArrayList<>(grouped.keySet());
+        String[] labels = new String[catNames.size()];
+        int totalHits = 0;
+        for (int i = 0; i < catNames.size(); i++) {
+            String c = catNames.get(i);
+            int cnt = grouped.get(c) != null ? grouped.get(c).size() : 0;
+            totalHits += cnt;
+            labels[i] = c + " (" + cnt + " offsets)";
+        }
+        String shortLib = libPath.contains("/") ? libPath.substring(libPath.lastIndexOf('/') + 1) : libPath;
+        appendConsole("[OffsetDumper] " + shortLib + " -> Total " + totalHits + " categorized offsets found!");
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Game Offsets: " + shortLib + " (" + totalHits + ")")
+                .setItems(labels, (d, which) -> {
+                    String cat = catNames.get(which);
+                    List<ElfArm64Patcher.CategorizedOffsetHit> hits = grouped.get(cat);
+                    if (hits == null || hits.isEmpty()) {
+                        Toast.makeText(getContext(), "No offsets in " + cat, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String[] rows = new String[hits.size()];
+                    for (int i = 0; i < hits.size(); i++) rows[i] = hits.get(i).displayLine();
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle(cat + " (" + hits.size() + ") — Tap To Load / Disasm")
+                            .setItems(rows, (d2, idx) -> {
+                                ElfArm64Patcher.CategorizedOffsetHit h = hits.get(idx);
+                                selectedNativeLibPath = h.libPath;
+                                btnPickNativeLib.setText("Lib: " + shortLib);
+                                etNativeOffset.setText(String.format(Locale.US, "0x%X", h.fileOffset));
+                                appendConsole("[OffsetSelected] " + h.displayLine());
+                                openDisasmCurrentOffset();
+                            })
+                            .setNeutralButton("Export Dump", (d2, w2) -> exportCategorizedDump(shortLib, grouped))
+                            .setNegativeButton("Back", null)
+                            .show();
+                })
+                .setNeutralButton("Export All (.txt)", (d, w) -> exportCategorizedDump(shortLib, grouped))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void exportCategorizedDump(
+            String shortLib, Map<String, List<ElfArm64Patcher.CategorizedOffsetHit>> grouped
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Detor APK Tool v6.0 Categorized Offset Dump: ").append(shortLib).append(" ===\n\n");
+        for (Map.Entry<String, List<ElfArm64Patcher.CategorizedOffsetHit>> e : grouped.entrySet()) {
+            sb.append("## ").append(e.getKey()).append(" (").append(e.getValue().size()).append(")\n");
+            for (ElfArm64Patcher.CategorizedOffsetHit h : e.getValue()) {
+                sb.append("  ").append(h.displayLine()).append("\n");
+            }
+            sb.append("\n");
+        }
+        executor.execute(() -> {
+            try {
+                String saved = FileHelper.saveTextToDownloads(requireContext(), sb.toString(), shortLib + "_offsets.txt", "Dumps");
+                runOnUi(() -> Toast.makeText(getContext(), "Saved: " + saved, Toast.LENGTH_LONG).show());
+            } catch (Exception ex) {
+                runOnUi(() -> Toast.makeText(getContext(), "Save error: " + ex.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    // ==================== v6.0 ULTRA: UNITY global-metadata.dat READER ====================
+    private void runUnityMetadataParser() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        progressModScan.setVisibility(View.VISIBLE);
+        appendConsole("[UnityMetadata] Reading global-metadata.dat directly from APK...");
+        executor.execute(() -> {
+            try {
+                UnityMetadataParser.MetadataReport rep = UnityMetadataParser.parseFromApk(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    if (rep == null) {
+                        Toast.makeText(getContext(), "global-metadata.dat not found (not a Unity IL2CPP game)", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    appendConsole("[UnityMetadata] Version v" + rep.version + " | Size: "
+                            + FileHelper.formatSize(rep.totalBytes) + " | Identifiers: " + rep.allIdentifiers.size());
+                    showUnityMetadataDialog(rep);
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    appendConsole("[UnityMetadata ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "Metadata error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void showUnityMetadataDialog(UnityMetadataParser.MetadataReport rep) {
+        List<String> cats = new ArrayList<>(rep.categorized.keySet());
+        String[] labels = new String[cats.size() + 1];
+        labels[0] = "Live Search All (" + rep.allIdentifiers.size() + " symbols)";
+        for (int i = 0; i < cats.size(); i++) {
+            String c = cats.get(i);
+            labels[i + 1] = c + " (" + rep.categorized.get(c).size() + ")";
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Unity global-metadata.dat (v" + rep.version + ")")
+                .setItems(labels, (d, which) -> {
+                    if (which == 0) {
+                        promptSearchUnityMetadata(rep);
+                    } else {
+                        String c = cats.get(which - 1);
+                        List<String> list = rep.categorized.get(c);
+                        if (list == null || list.isEmpty()) {
+                            Toast.makeText(getContext(), "No matches in " + c, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        new AlertDialog.Builder(requireContext())
+                                .setTitle(c + " (" + list.size() + ") — Tap To XREF Scan")
+                                .setItems(list.toArray(new String[0]), (d2, idx) -> {
+                                    String sym = list.get(idx);
+                                    appendConsole("[UnityMeta] Searching XREF for: " + sym);
+                                    runArm64XrefScan(sym);
+                                })
+                                .setNegativeButton("Close", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void promptSearchUnityMetadata(UnityMetadataParser.MetadataReport rep) {
+        EditText et = new EditText(requireContext());
+        et.setHint("Search Unity class/method (e.g. Health, Ammo, Skin, Speed)");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Search Unity Metadata")
+                .setView(box)
+                .setPositiveButton("Search", (d, w) -> {
+                    String q = et.getText().toString().trim().toLowerCase(Locale.US);
+                    if (q.isEmpty()) return;
+                    List<String> hits = new ArrayList<>();
+                    for (String id : rep.allIdentifiers) {
+                        if (id.toLowerCase(Locale.US).contains(q)) {
+                            hits.add(id);
+                            if (hits.size() >= 250) break;
+                        }
+                    }
+                    if (hits.isEmpty()) {
+                        Toast.makeText(getContext(), "No metadata hits for: " + q, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Metadata Hits (" + hits.size() + ") — Tap To XREF Scan")
+                            .setItems(hits.toArray(new String[0]), (d2, idx) -> runArm64XrefScan(hits.get(idx)))
+                            .setNegativeButton("Close", null)
+                            .show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ==================== v6.0 ULTRA: AOB HEX PATTERN SCANNER ====================
+    private void openAobPatternPrompt() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        EditText et = new EditText(requireContext());
+        et.setHint("Hex AOB with ?? wildcards (e.g. F4 4F BE A9 ?? ?? ?? 91)");
+        et.setSingleLine(true);
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setPadding(48, 20, 48, 8);
+        box.addView(et, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64 AOB Byte Pattern Scanner")
+                .setView(box)
+                .setPositiveButton("Scan AOB", (d, w) -> {
+                    String pat = et.getText().toString().trim();
+                    if (pat.length() < 4) return;
+                    progressModScan.setVisibility(View.VISIBLE);
+                    appendConsole("[AOB] Scanning pattern: " + pat);
+                    executor.execute(() -> {
+                        try {
+                            if (lastNativeScan == null) {
+                                lastNativeScan = ElfArm64Patcher.scanNativeAndAssets(
+                                        requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                            }
+                            if (selectedNativeLibPath == null && !lastNativeScan.arm64Libs.isEmpty()) {
+                                selectedNativeLibPath = lastNativeScan.arm64Libs.get(0);
+                            }
+                            if (selectedNativeLibPath == null) throw new Exception("No ARM64 .so found");
+                            byte[] so = ElfArm64Patcher.readEntryFromBundle(
+                                    requireContext(), target, SharedApkState.getCurrentSplitFiles(), selectedNativeLibPath);
+                            List<ElfArm64Patcher.AobHit> hits = ElfArm64Patcher.scanAobPattern(selectedNativeLibPath, so, pat, 150);
+                            runOnUi(() -> {
+                                progressModScan.setVisibility(View.GONE);
+                                if (hits.isEmpty()) {
+                                    Toast.makeText(getContext(), "AOB pattern not found!", Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                String[] rows = new String[hits.size()];
+                                for (int i = 0; i < hits.size(); i++) rows[i] = hits.get(i).displayLine();
+                                new AlertDialog.Builder(requireContext())
+                                        .setTitle("AOB Matches (" + hits.size() + ") — Tap To Patch")
+                                        .setItems(rows, (d2, idx) -> {
+                                            ElfArm64Patcher.AobHit h = hits.get(idx);
+                                            etNativeOffset.setText(String.format(Locale.US, "0x%X", h.fileOffset));
+                                            appendConsole("[AOB] Loaded offset 0x" + Long.toHexString(h.fileOffset));
+                                            openDisasmCurrentOffset();
+                                        })
+                                        .setNegativeButton("Close", null)
+                                        .show();
+                            });
+                        } catch (Exception e) {
+                            runOnUi(() -> {
+                                progressModScan.setVisibility(View.GONE);
+                                Toast.makeText(getContext(), "AOB error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ==================== v6.0 ULTRA: SAFE OFFSET PATCHER (ZERO EXTRA CHANGES) ====================
+    private void openSafePatchOffsetsOnlyFlow() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (nativePatchQueue.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle kam se kam 1 offset 'Add To Patch Queue' karein", Toast.LENGTH_LONG).show();
+            return;
+        }
+        progressModScan.setVisibility(View.VISIBLE);
+        appendConsole("[SafePatcher] Verifying " + nativePatchQueue.size() + " offset(s) (Before vs After ARM64 Disasm)...");
+        executor.execute(() -> {
+            try {
+                final String preview = ElfArm64Patcher.buildSafePatchPreviewReport(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(), nativePatchQueue);
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    ScrollView sv = new ScrollView(requireContext());
+                    TextView tv = new TextView(requireContext());
+                    tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+                    tv.setTextSize(10.5f);
+                    tv.setPadding(36, 20, 36, 16);
+                    tv.setTextIsSelectable(true);
+                    tv.setText(preview);
+                    sv.addView(tv);
+
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Safe Offset Patcher — Pre-Patch Verify")
+                            .setView(sv)
+                            .setPositiveButton("Safe Patch & Repack APK", (d, w) -> executeSafeOffsetOnlyBuild())
+                            .setNeutralButton("Export .so Only", (d, w) -> exportPatchedStandaloneSo())
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Verify error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void executeSafeOffsetOnlyBuild() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) return;
+        final boolean quickClone = cbNativeQuickClone != null && cbNativeQuickClone.isChecked();
+        final boolean injectMem = cbInjectMemScanner != null && cbInjectMemScanner.isChecked();
+
+        btnBuildNativeApk.setEnabled(false);
+        progressModScan.setVisibility(View.VISIBLE);
+        layoutModOutput.setVisibility(View.GONE);
+        tvModConsole.setText("[SafePatcher v6.0] Patching ONLY " + nativePatchQueue.size()
+                + " .so offset(s) (DEX, Manifest & Assets untouched)...");
+
+        executor.execute(() -> {
+            try {
+                DexAdPatcher.PatchOptions opts = new DexAdPatcher.PatchOptions();
+                opts.mergeUniversalApk = true;
+                opts.killSignature = true;
+                opts.stubAdSdks = false;
+                opts.neutralizeAdUrls = false;
+                opts.disableManifestAds = false;
+                opts.removeTelegramPopups = false;
+                opts.bypassRootCheck = false;
+                opts.disableForceUpdate = false;
+                opts.zeroAssetPrices = false;
+                opts.boostAssetRewards = false;
+                opts.boostPlayerAssetHealth = false;
+                opts.alignAndSign = true;
+                opts.injectMemScanner = injectMem;
+                opts.nativePatches.addAll(nativePatchQueue);
+
+                if (quickClone) {
+                    String basePkg = SharedApkState.getCurrentPackageName();
+                    if (basePkg != null && !basePkg.isEmpty() && !basePkg.endsWith(".detormod")) {
+                        opts.newPackageName = basePkg + ".detormod";
+                    }
+                }
+
+                File out = ApkRepackerSigner.mergeAndPatchToUniversalApk(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(),
+                        SharedApkState.getCurrentApkName(), opts,
+                        quickClone ? "_safe_offset_clone" : "_safe_offset_mod",
+                        line -> runOnUi(() -> appendConsole(line)));
+                lastBuiltApk = out;
+                String saved = FileHelper.saveToDownloads(requireContext(), out, out.getName(), "SafePatched");
+                runOnUi(() -> {
+                    appendConsole("[SafePatcher DONE] " + saved);
+                    progressModScan.setVisibility(View.GONE);
+                    btnBuildNativeApk.setEnabled(true);
+                    layoutModOutput.setVisibility(View.VISIBLE);
+                    tvModSuccessInfo.setText("Safe Offset APK Ready -> " + saved);
+                    btnModUninstallOrig.setVisibility(quickClone ? View.GONE : View.VISIBLE);
+                    Toast.makeText(getContext(), "Safe Offset APK Built!", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    btnBuildNativeApk.setEnabled(true);
+                    appendConsole("[SafePatcher ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "Safe Patch failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void exportPatchedStandaloneSo() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists() || nativePatchQueue.isEmpty()) {
+            Toast.makeText(getContext(), "Select APK & add at least 1 offset to queue first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String libPath = nativePatchQueue.get(0).libPath;
+        progressModScan.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                byte[] soBytes = ElfArm64Patcher.readEntryFromBundle(
+                        requireContext(), target, SharedApkState.getCurrentSplitFiles(), libPath);
+                if (soBytes == null) throw new Exception("Library not found: " + libPath);
+                List<ElfArm64Patcher.NativePatchRule> matching = new ArrayList<>();
+                for (ElfArm64Patcher.NativePatchRule r : nativePatchQueue) {
+                    if (libPath.equals(r.libPath)) matching.add(r);
+                }
+                List<String> logs = new ArrayList<>();
+                int applied = ElfArm64Patcher.applyNativePatchesWithLog(soBytes, matching, logs);
+                String shortLib = libPath.contains("/") ? libPath.substring(libPath.lastIndexOf('/') + 1) : libPath;
+                File tmp = new File(requireContext().getCacheDir(), "patched_" + shortLib);
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                    fos.write(soBytes);
+                }
+                String saved = FileHelper.saveToDownloads(requireContext(), tmp, shortLib, "PatchedSO");
+                tmp.delete();
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    for (String l : logs) appendConsole("[PatchedSO] " + l);
+                    appendConsole("[Saved .so] " + saved + " (" + applied + " patch(es))");
+                    Toast.makeText(getContext(), "Saved patched .so: " + saved, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    progressModScan.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Export .so failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    // ==================== v6.0 ULTRA: DIRECT GAME LAUNCHER + FLOATING WINDOW ====================
+    private void launchGameWithFloatingOverlay() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(requireContext())) {
+            Toast.makeText(getContext(), "Allow 'Display over other apps' permission for Floating Window", Toast.LENGTH_LONG).show();
+            Intent perm = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + requireContext().getPackageName()));
+            startActivity(perm);
+            return;
+        }
+        String pkg = SharedApkState.getCurrentPackageName();
+        String name = SharedApkState.getCurrentApkName() != null ? SharedApkState.getCurrentApkName() : "Game";
+
+        Intent svc = new Intent(requireContext(), FloatingToolService.class);
+        svc.putExtra(FloatingToolService.EXTRA_TARGET_PKG, pkg != null ? pkg : "");
+        svc.putExtra(FloatingToolService.EXTRA_TARGET_NAME, name);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            requireContext().startForegroundService(svc);
+        } else {
+            requireContext().startService(svc);
+        }
+
+        if (pkg != null && !pkg.isEmpty()) {
+            Intent launch = requireContext().getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+                Toast.makeText(getContext(), "Launched " + name + " with Floating Tool!", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        Toast.makeText(getContext(), "Floating Detor Bubble Started! Now open any game.", Toast.LENGTH_LONG).show();
     }
 
 }

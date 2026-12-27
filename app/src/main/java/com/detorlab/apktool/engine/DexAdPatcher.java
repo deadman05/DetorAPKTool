@@ -109,6 +109,7 @@ public class DexAdPatcher {
         public boolean zeroAssetPrices = false;
         public boolean boostAssetRewards = false;
         public boolean boostPlayerAssetHealth = false;
+        public boolean injectMemScanner = false;
         public String newAppName = null;
         public String newPackageName = null;
         public String newVersionName = null;
@@ -129,6 +130,7 @@ public class DexAdPatcher {
         public String unfinalClassDescriptor = null;
 
         public boolean needsRuntimeHelperDex() {
+            if (injectMemScanner) return true;
             for (String act : customMethodMods.values()) {
                 if (MOD_ONESHOT_CURRENCY.equals(act) || MOD_FREE_SHOP_PURCHASE.equals(act)) return true;
             }

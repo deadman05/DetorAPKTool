@@ -120,12 +120,18 @@ public class ElfArm64Patcher {
         public final long fileOffset;
         public final byte[] patchBytes;
         public final String label;
+        public final byte[] expectedOriginalBytes;
 
         public NativePatchRule(String libPath, long fileOffset, byte[] patchBytes, String label) {
+            this(libPath, fileOffset, patchBytes, label, null);
+        }
+
+        public NativePatchRule(String libPath, long fileOffset, byte[] patchBytes, String label, byte[] expectedOriginalBytes) {
             this.libPath = libPath;
             this.fileOffset = fileOffset;
             this.patchBytes = patchBytes;
             this.label = label;
+            this.expectedOriginalBytes = expectedOriginalBytes;
         }
 
         public String summary() {
@@ -503,6 +509,19 @@ public class ElfArm64Patcher {
             if (rule.fileOffset < 0 || rule.fileOffset + rule.patchBytes.length > soBytes.length) continue;
             byte[] oldBytes = new byte[rule.patchBytes.length];
             System.arraycopy(soBytes, (int) rule.fileOffset, oldBytes, 0, oldBytes.length);
+            if (rule.expectedOriginalBytes != null && rule.expectedOriginalBytes.length == oldBytes.length) {
+                boolean match = true;
+                for (int k = 0; k < oldBytes.length; k++) {
+                    if (oldBytes[k] != rule.expectedOriginalBytes[k]) { match = false; break; }
+                }
+                if (!match) {
+                    if (verifyLogs != null) {
+                        verifyLogs.add(String.format(Locale.US, "0x%X: [SKIPPED SAFE MISMATCH] found [%s], expected [%s]",
+                                rule.fileOffset, bytesToHex(oldBytes), bytesToHex(rule.expectedOriginalBytes)));
+                    }
+                    continue;
+                }
+            }
             System.arraycopy(rule.patchBytes, 0, soBytes, (int) rule.fileOffset, rule.patchBytes.length);
             applied++;
             if (verifyLogs != null) {
@@ -786,6 +805,215 @@ public class ElfArm64Patcher {
         List<ApkEntryInfo> out = new ArrayList<>(map.values());
         Collections.sort(out, (a, b) -> a.path.compareToIgnoreCase(b.path));
         return out;
+    }
+
+
+    // ==================== v6.0 ULTRA: CATEGORIZED OFFSET DUMPER, AOB SCANNER & SAFE PATCH PREVIEW ====================
+
+    public static class CategorizedOffsetHit {
+        public final String category;
+        public final String source; // "SYM" or "XREF"
+        public final String libPath;
+        public final long fileOffset;
+        public final String name;
+
+        public CategorizedOffsetHit(String category, String source, String libPath, long fileOffset, String name) {
+            this.category = category;
+            this.source = source;
+            this.libPath = libPath;
+            this.fileOffset = fileOffset;
+            this.name = name;
+        }
+
+        public String displayLine() {
+            return String.format(Locale.US, "[%s | %s] 0x%X -> %s", category, source, fileOffset, name);
+        }
+    }
+
+    public static class AobHit {
+        public final String libPath;
+        public final long fileOffset;
+        public final String decodedInsn;
+
+        public AobHit(String libPath, long fileOffset, String decodedInsn) {
+            this.libPath = libPath;
+            this.fileOffset = fileOffset;
+            this.decodedInsn = decodedInsn;
+        }
+
+        public String displayLine() {
+            return String.format(Locale.US, "[0x%X] %s", fileOffset, decodedInsn);
+        }
+    }
+
+    public static final String[][] OFFSET_CATEGORIES = {
+        {"Player & Location", "position,coord,transform,teleport,camera,gravity,jump,fly,loc,spawn"},
+        {"Gun & Combat", "weapon,gun,ammo,recoil,firerate,damage,reload,aim,bullet,shoot"},
+        {"Health & Survival", "health,hp,armor,shield,godmode,immortal,die,dead,driver down,head_hit"},
+        {"Car & Vehicle", "vehicle,car,speed,fuel,nitro,torque,engine,boost,wheel,out of fuel"},
+        {"Skins & Economy", "skin,unlock,cosmetic,outfit,coin,gem,vip,pro,shop,money,gold,not enough"}
+    };
+
+    public static Map<String, List<CategorizedOffsetHit>> scanCategorizedOffsets(
+            String libPath, byte[] soData, List<ElfSymbol> symbols
+    ) {
+        Map<String, List<CategorizedOffsetHit>> map = new LinkedHashMap<>();
+        for (String[] c : OFFSET_CATEGORIES) map.put(c[0], new ArrayList<>());
+        if (soData == null || !isValidArm64Elf(soData)) return map;
+
+        // 1. Match ELF64 Symbols first
+        if (symbols != null) {
+            for (ElfSymbol sym : symbols) {
+                if (!libPath.equals(sym.libPath)) continue;
+                String sl = sym.name.toLowerCase(Locale.US);
+                for (String[] cat : OFFSET_CATEGORIES) {
+                    List<CategorizedOffsetHit> list = map.get(cat[0]);
+                    if (list == null || list.size() >= 80) continue;
+                    for (String kw : cat[1].split(",")) {
+                        if (sl.contains(kw)) {
+                            list.add(new CategorizedOffsetHit(cat[0], "SYM", libPath, sym.fileOffset, sym.name));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Match ARM64 String XREFs across all categories (works even on stripped C++ .so!)
+        StringBuilder allKw = new StringBuilder();
+        for (String[] cat : OFFSET_CATEGORIES) {
+            if (allKw.length() > 0) allKw.append(",");
+            allKw.append(cat[1]);
+        }
+        List<StringXrefHit> xrefs = scanStringXrefs(libPath, soData, allKw.toString());
+        for (StringXrefHit hit : xrefs) {
+            String sl = hit.matchedString.toLowerCase(Locale.US);
+            for (String[] cat : OFFSET_CATEGORIES) {
+                List<CategorizedOffsetHit> list = map.get(cat[0]);
+                if (list == null || list.size() >= 100) continue;
+                for (String kw : cat[1].split(",")) {
+                    if (sl.contains(kw)) {
+                        list.add(new CategorizedOffsetHit(cat[0], "XREF", libPath, hit.codeFileOffset, "\"" + hit.matchedString + "\""));
+                        break;
+                    }
+                }
+            }
+        }
+        return map;
+    }
+
+    /**
+     * AOB / Byte Pattern Scanner with '??' wildcard support (e.g. "F4 4F BE A9 ?? ?? ?? 91").
+     */
+    public static List<AobHit> scanAobPattern(String libPath, byte[] data, String patternStr, int maxHits) {
+        List<AobHit> hits = new ArrayList<>();
+        if (data == null || data.length < 4 || patternStr == null) return hits;
+
+        String[] tokens = patternStr.trim().replace(",", " ").split("\\s+");
+        int[] pat = new int[tokens.length]; // -1 = wildcard
+        int validCount = 0;
+        for (int i = 0; i < tokens.length; i++) {
+            String t = tokens[i].trim();
+            if (t.isEmpty()) continue;
+            if ("??".equals(t) || "?".equals(t) || "**".equals(t)) {
+                pat[validCount++] = -1;
+            } else {
+                try {
+                    pat[validCount++] = Integer.parseInt(t, 16) & 0xFF;
+                } catch (Exception e) {
+                    return hits;
+                }
+            }
+        }
+        if (validCount < 2) return hits;
+
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int limit = data.length - validCount;
+        for (int off = 0; off <= limit; off++) {
+            boolean ok = true;
+            for (int j = 0; j < validCount; j++) {
+                if (pat[j] != -1 && (data[off + j] & 0xFF) != pat[j]) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
+                String dis = (off + 4 <= data.length && (off & 3) == 0)
+                        ? decodeArm64Insn(buf.getInt(off), off)
+                        : ("Bytes @ 0x" + Integer.toHexString(off).toUpperCase(Locale.US));
+                hits.add(new AobHit(libPath, off, dis));
+                if (hits.size() >= maxHits) break;
+            }
+        }
+        return hits;
+    }
+
+    /**
+     * Generates a Safe Pre-Patch Verification Report showing Before vs After ARM64 disassembly
+     * and checking bounds, alignment, and ELF64 validity before touching the APK!
+     */
+    public static String buildSafePatchPreviewReport(
+            Context context, File baseOrBundle, List<File> splits, List<NativePatchRule> rules
+    ) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        Map<String, byte[]> libCache = new HashMap<>();
+        int safeCount = 0;
+        int warnCount = 0;
+
+        for (int i = 0; i < rules.size(); i++) {
+            NativePatchRule r = rules.get(i);
+            byte[] so = libCache.get(r.libPath);
+            if (so == null && !libCache.containsKey(r.libPath)) {
+                so = readEntryFromBundle(context, baseOrBundle, splits, r.libPath);
+                libCache.put(r.libPath, so);
+            }
+            String shortLib = r.libPath.contains("/") ? r.libPath.substring(r.libPath.lastIndexOf('/') + 1) : r.libPath;
+            sb.append(i + 1).append(". ").append(shortLib).append(" @ 0x")
+                    .append(Long.toHexString(r.fileOffset).toUpperCase(Locale.US)).append(" (").append(r.label).append(")\n");
+
+            if (so == null) {
+                sb.append("   [WARN] Library not found in APK!\n\n");
+                warnCount++;
+                continue;
+            }
+            if (!isValidArm64Elf(so)) {
+                sb.append("   [WARN] Not a valid ARM64 ELF64 binary!\n\n");
+                warnCount++;
+                continue;
+            }
+            if (r.fileOffset < 64 || r.fileOffset + r.patchBytes.length > so.length) {
+                sb.append("   [WARN] Offset out of bounds (file size=0x")
+                        .append(Integer.toHexString(so.length).toUpperCase(Locale.US)).append(")\n\n");
+                warnCount++;
+                continue;
+            }
+            boolean aligned = (r.fileOffset & 3L) == 0 && (r.patchBytes.length & 3) == 0;
+            byte[] orig = new byte[r.patchBytes.length];
+            System.arraycopy(so, (int) r.fileOffset, orig, 0, orig.length);
+
+            sb.append("   Status : ").append(aligned ? "[SAFE OK - 4B Aligned]" : "[NOTICE - Unaligned raw bytes]").append("\n");
+            sb.append("   BEFORE : ").append(bytesToHex(orig)).append("\n");
+            if (aligned) {
+                ByteBuffer ob = ByteBuffer.wrap(orig).order(ByteOrder.LITTLE_ENDIAN);
+                for (int k = 0; k < orig.length; k += 4) {
+                    sb.append("            0x").append(Long.toHexString(r.fileOffset + k).toUpperCase(Locale.US))
+                            .append(": ").append(decodeArm64Insn(ob.getInt(k), r.fileOffset + k)).append("\n");
+                }
+            }
+            sb.append("   AFTER  : ").append(bytesToHex(r.patchBytes)).append("\n");
+            if (aligned) {
+                ByteBuffer nb = ByteBuffer.wrap(r.patchBytes).order(ByteOrder.LITTLE_ENDIAN);
+                for (int k = 0; k < r.patchBytes.length; k += 4) {
+                    sb.append("            0x").append(Long.toHexString(r.fileOffset + k).toUpperCase(Locale.US))
+                            .append(": ").append(decodeArm64Insn(nb.getInt(k), r.fileOffset + k)).append("\n");
+                }
+            }
+            sb.append("\n");
+            safeCount++;
+        }
+        sb.insert(0, "=== SAFE OFFSET PATCH VERIFICATION ===\nValid Rules: " + safeCount
+                + " | Warnings: " + warnCount + "\nOnly .so bytes will be modified; DEX & assets stay untouched.\n\n");
+        return sb.toString();
     }
 
 }
