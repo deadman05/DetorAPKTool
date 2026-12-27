@@ -1,5 +1,8 @@
 package com.detorlab.apktool;
 
+import com.detorlab.apktool.engine.ElfArm64Patcher;
+import com.detorlab.apktool.engine.GameProtectionAnalyzer;
+import com.detorlab.apktool.engine.NativeAutoHookEngine;
 import com.detorlab.apktool.model.ScanReport;
 
 import java.io.File;
@@ -18,8 +21,19 @@ public class SharedApkState {
     private static String currentPackageName;
     private static ScanReport latestReport;
 
+    // v5.0 Pro: Shared APK File Explorer Edits & Deletes
     private static final Map<String, byte[]> pendingFileOverrides = new LinkedHashMap<>();
     private static final Set<String> pendingFileDeletes = new LinkedHashSet<>();
+
+    // v7.0 Ultra: Shared Pro Lab State (Dumper <-> Patcher <-> Mod Menu <-> RAM Lab <-> 1-Click)
+    private static final List<ElfArm64Patcher.NativePatchRule> sharedNativeQueue = new ArrayList<>();
+    private static String selectedNativeLibPath = null;
+    private static ElfArm64Patcher.NativeScanResult lastNativeScan = null;
+    private static NativeAutoHookEngine.AutoScanReport lastAutoNativeReport = null;
+    private static GameProtectionAnalyzer.AnalysisReport lastProtectionReport = null;
+    private static String modMenuTitle = "";
+    private static String modMenuAuthor = "@DetorLab";
+    private static String modMenuAccentHex = "#10B981";
 
     public static void setCurrentApk(File file, String displayName) {
         setCurrentApkBundle(file, null, displayName, null);
@@ -37,16 +51,16 @@ public class SharedApkState {
         currentPackageName = packageName;
         if (changed) {
             clearPendingFileEdits();
+            sharedNativeQueue.clear();
+            selectedNativeLibPath = null;
+            lastNativeScan = null;
+            lastAutoNativeReport = null;
+            lastProtectionReport = null;
         }
     }
 
-    public static File getCurrentApkFile() {
-        return currentApkFile;
-    }
-
-    public static List<File> getCurrentSplitFiles() {
-        return new ArrayList<>(currentSplitFiles);
-    }
+    public static File getCurrentApkFile() { return currentApkFile; }
+    public static List<File> getCurrentSplitFiles() { return new ArrayList<>(currentSplitFiles); }
 
     public static boolean isSplitTarget() {
         if (!currentSplitFiles.isEmpty()) return true;
@@ -77,9 +91,7 @@ public class SharedApkState {
         return null;
     }
 
-    public static void setCurrentPackageName(String pkg) {
-        currentPackageName = pkg;
-    }
+    public static void setCurrentPackageName(String pkg) { currentPackageName = pkg; }
 
     public static void setLatestReport(ScanReport report) {
         latestReport = report;
@@ -88,10 +100,9 @@ public class SharedApkState {
         }
     }
 
-    public static ScanReport getLatestReport() {
-        return latestReport;
-    }
+    public static ScanReport getLatestReport() { return latestReport; }
 
+    // File Explorer shared queues
     public static synchronized void putPendingFileOverride(String entryPath, byte[] bytes) {
         if (entryPath == null || entryPath.trim().isEmpty() || bytes == null) return;
         String clean = entryPath.trim();
@@ -131,5 +142,49 @@ public class SharedApkState {
     public static synchronized void clearPendingFileEdits() {
         pendingFileOverrides.clear();
         pendingFileDeletes.clear();
+    }
+
+    // Pro Lab shared native offset queue & scan caches
+    public static synchronized List<ElfArm64Patcher.NativePatchRule> getNativePatchQueue() {
+        return sharedNativeQueue;
+    }
+
+    public static synchronized void addOrReplaceNativeRule(ElfArm64Patcher.NativePatchRule rule) {
+        if (rule == null) return;
+        for (int i = 0; i < sharedNativeQueue.size(); i++) {
+            ElfArm64Patcher.NativePatchRule cur = sharedNativeQueue.get(i);
+            if (cur.libPath.equals(rule.libPath) && cur.fileOffset == rule.fileOffset) {
+                sharedNativeQueue.set(i, rule);
+                return;
+            }
+        }
+        sharedNativeQueue.add(rule);
+    }
+
+    public static synchronized void clearNativePatchQueue() {
+        sharedNativeQueue.clear();
+    }
+
+    public static String getSelectedNativeLibPath() { return selectedNativeLibPath; }
+    public static void setSelectedNativeLibPath(String libPath) { selectedNativeLibPath = libPath; }
+
+    public static ElfArm64Patcher.NativeScanResult getLastNativeScan() { return lastNativeScan; }
+    public static void setLastNativeScan(ElfArm64Patcher.NativeScanResult res) { lastNativeScan = res; }
+
+    public static NativeAutoHookEngine.AutoScanReport getLastAutoNativeReport() { return lastAutoNativeReport; }
+    public static void setLastAutoNativeReport(NativeAutoHookEngine.AutoScanReport rep) { lastAutoNativeReport = rep; }
+
+    public static GameProtectionAnalyzer.AnalysisReport getLastProtectionReport() { return lastProtectionReport; }
+    public static void setLastProtectionReport(GameProtectionAnalyzer.AnalysisReport rep) { lastProtectionReport = rep; }
+
+    public static String getModMenuTitle() { return modMenuTitle; }
+    public static void setModMenuTitle(String t) { modMenuTitle = t != null ? t : ""; }
+
+    public static String getModMenuAuthor() { return modMenuAuthor; }
+    public static void setModMenuAuthor(String a) { modMenuAuthor = (a != null && !a.trim().isEmpty()) ? a.trim() : "@DetorLab"; }
+
+    public static String getModMenuAccentHex() { return modMenuAccentHex; }
+    public static void setModMenuAccentHex(String hex) {
+        if (hex != null && hex.startsWith("#") && hex.length() == 7) modMenuAccentHex = hex;
     }
 }

@@ -206,7 +206,7 @@ public class AppsFragment extends Fragment {
                 SharedApkState.setCurrentApkBundle(
                         new File(app.apkPath), toSplitFileList(app), app.appName, app.packageName);
                 if (getActivity() instanceof MainActivity) {
-                    ((MainActivity) getActivity()).switchToTab(R.id.nav_patcher);
+                    ((MainActivity) getActivity()).switchToTab(R.id.nav_prolab);
                 }
             });
 

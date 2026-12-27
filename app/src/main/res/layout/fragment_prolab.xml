@@ -1,0 +1,1089 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg_primary">
+
+    <!-- Top Dedicated Sub-Tabs: Dumper | Patcher | Mod Menu | RAM Lab -->
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/plTabs"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@color/bg_surface"
+        app:tabIndicatorColor="@color/accent_emerald"
+        app:tabSelectedTextColor="@color/accent_emerald"
+        app:tabTextColor="@color/text_secondary"
+        app:tabMode="fixed" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <!-- Shared Pro Lab Target & Engine/Protection Analyzer Card -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:background="@drawable/bg_card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_code"
+                        app:tint="@color/accent_emerald"
+                        android:contentDescription="Pro Lab" />
+
+                    <TextView
+                        android:id="@+id/plTvTarget"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="Target: Koi APK select nahi hai"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnPickApk"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:text="Pick APK"
+                        android:textSize="10sp"
+                        android:textColor="@color/accent_cyan"
+                        app:strokeColor="@color/accent_cyan"
+                        app:cornerRadius="8dp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/plTvProtectionBanner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:padding="8dp"
+                    android:background="@drawable/bg_terminal"
+                    android:fontFamily="monospace"
+                    android:text="Engine &amp; Anti-Cheat Guard: Select any APK or installed game to inspect Engine, ABIs &amp; Protections."
+                    android:textColor="@color/accent_emerald"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/plProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:indeterminate="true"
+                android:visibility="gone" />
+
+            <!-- =================================================== -->
+            <!-- TAB 1: DUMPER (Static .so Offset Dumper & Analyzer) -->
+            <!-- =================================================== -->
+            <LinearLayout
+                android:id="@+id/plPanelDumper"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="ARM64 .so Offset Dumper &amp; Analyzer"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Direct APK se .so read karein, categorized offsets nikaalein, Unity metadata/dump.cs aur AOB scan karein."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnScanLibs"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:text="Scan .so Libs"
+                            android:textSize="11sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnPickLibDump"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1.15"
+                            android:layout_marginStart="8dp"
+                            android:text="Lib: Auto"
+                            android:textSize="10sp"
+                            android:textColor="@color/text_primary"
+                            app:strokeColor="@color/stroke_subtle"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnAutoDiscover"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1.15"
+                            android:text="Auto-Find Hooks"
+                            android:textSize="11sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_cyan"
+                            app:icon="@drawable/ic_spark"
+                            app:iconSize="15dp"
+                            app:iconTint="@color/bg_primary"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnCategoryDump"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1.15"
+                            android:layout_marginStart="8dp"
+                            android:text="Dump Game Offsets"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnUnityMeta"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="Unity Metadata"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnImportDumpCs"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Import dump.cs"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnPickSymbol"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="ELF Symbols (0)"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnXrefScan"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="String XREF"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnAobScan"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="AOB Pattern"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnExportCppHeader"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Export .h / .txt"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:icon="@drawable/ic_export"
+                            app:iconSize="14dp"
+                            app:iconTint="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/plTvDumperStats"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:padding="8dp"
+                        android:background="@drawable/bg_terminal"
+                        android:fontFamily="monospace"
+                        android:text="Tip: Kisi bhi dumped offset par tap karein -> live ARM64 Disasm dekhein -> 1 tap mein Patcher tab mein bhejein."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- =================================================== -->
+            <!-- TAB 2: PATCHER (Safe .so Offset Patcher & Builder)  -->
+            <!-- =================================================== -->
+            <LinearLayout
+                android:id="@+id/plPanelPatcher"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Safe ARM64 .so Offset Patcher"
+                        android:textColor="@color/accent_emerald"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnPickLibPatch"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.15"
+                            android:text="Lib: Auto"
+                            android:textSize="10sp"
+                            android:textColor="@color/text_primary"
+                            app:strokeColor="@color/stroke_subtle"
+                            app:cornerRadius="8dp" />
+
+                        <EditText
+                            android:id="@+id/plEtOffset"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:paddingHorizontal="10dp"
+                            android:background="@drawable/bg_terminal"
+                            android:hint="Offset (0x4D1A84)"
+                            android:fontFamily="monospace"
+                            android:textColor="@color/accent_emerald"
+                            android:textColorHint="@color/text_muted"
+                            android:textSize="11sp"
+                            android:singleLine="true" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/plEtPatchLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="6dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="Patch / Toggle Name (e.g. Unlimited Fuel, God Mode)"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp"
+                        android:singleLine="true" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnArm64Preset"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.15"
+                            android:text="Preset: True"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnAsmBuilder"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.1"
+                            android:layout_marginStart="6dp"
+                            android:text="ASM Builder"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnDisasm"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="0.8"
+                            android:layout_marginStart="6dp"
+                            android:text="Disasm"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/plEtPatchHex"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="6dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="ARM64 Hex Bytes (e.g. 20 00 80 52 C0 03 5F D6)"
+                        android:fontFamily="monospace"
+                        android:text="20 00 80 52 C0 03 5F D6"
+                        android:textColor="@color/accent_amber"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp"
+                        android:singleLine="true" />
+
+                    <CheckBox
+                        android:id="@+id/plCbOrigGuard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="Safe Original-Bytes Guard (Auto-verify bytes before patching)"
+                        android:textColor="@color/accent_emerald"
+                        android:textSize="11sp"
+                        android:buttonTint="@color/accent_emerald" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnAddQueue"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1.25"
+                            android:text="Add To Queue"
+                            android:textSize="11sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnBatchImport"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:text="Batch Import"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnClearQueue"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="0.65"
+                            android:layout_marginStart="6dp"
+                            android:text="Clear"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_red"
+                            app:strokeColor="@color/accent_red"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnManageQueue"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:text="Manage Queue"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnSaveHook"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:text="Save Hook"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnHookPacks"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:text="Hook Packs"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/plTvQueueSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="8dp"
+                        android:background="@drawable/bg_terminal"
+                        android:fontFamily="monospace"
+                        android:text="Queued Native Offsets: 0 (Tap to Manage)"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <!-- Build & Export Card inside Patcher Tab -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Build &amp; Safe Repack Options"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <CheckBox
+                        android:id="@+id/plCbAntiDebugBypass"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="false"
+                        android:text="Light Anti-Debug / Anti-Tamper / Root Bypass"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="11sp"
+                        android:buttonTint="@color/accent_amber" />
+
+                    <CheckBox
+                        android:id="@+id/plCbPatchClone"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="false"
+                        android:text="Side-by-Side Clone (.detormod — Keep Original Installed)"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="11sp"
+                        android:buttonTint="@color/accent_cyan" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnSafePatchOnly"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_weight="1.35"
+                            android:text="Safe Patch Offsets Only"
+                            android:textColor="@color/bg_primary"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_emerald"
+                            app:icon="@drawable/ic_shield"
+                            app:iconSize="16dp"
+                            app:iconTint="@color/bg_primary"
+                            app:cornerRadius="10dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnExportSo"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_weight="0.85"
+                            android:layout_marginStart="8dp"
+                            android:text="Export .so"
+                            android:textSize="11sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="10dp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnClassicPatcher"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="8dp"
+                        android:text="Open Classic APK Patcher (Anti-Split / Ads / SSL / Bloat)"
+                        android:textSize="10sp"
+                        android:textColor="@color/accent_cyan"
+                        app:strokeColor="@color/accent_cyan"
+                        app:cornerRadius="8dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- =================================================== -->
+            <!-- TAB 3: MOD MENU BUILDER (Live ON/OFF Floating Menu) -->
+            <!-- =================================================== -->
+            <LinearLayout
+                android:id="@+id/plPanelModMenu"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Floating Mod Menu Builder Studio"
+                        android:textColor="@color/accent_purple"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Queued .so offsets automatically live ARM64 mprotect ON/OFF switches ban jaate hain (original .so disk par safe rehta hai)."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/plEtMenuTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="10dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="Mod Menu Title (e.g. Hill Climb Mod Menu)"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="12sp"
+                        android:singleLine="true" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/plEtMenuAuthor"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="10dp"
+                            android:background="@drawable/bg_terminal"
+                            android:hint="Credit / Author"
+                            android:text="@string/default_author"
+                            android:textColor="@color/accent_cyan"
+                            android:textColorHint="@color/text_muted"
+                            android:textSize="11sp"
+                            android:singleLine="true" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnMenuTheme"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Theme: Emerald"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnMenuAutoFill"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.15"
+                            android:text="+ Auto Switches"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnMenuManage"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Edit Switches"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/plTvMenuSwitchesPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:fontFamily="monospace"
+                        android:text="Menu Switches: 0 (Tap '+ Auto Switches' or add offsets in Dumper/Patcher)"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10.5sp" />
+
+                    <CheckBox
+                        android:id="@+id/plCbMenuIncludeRam"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:checked="true"
+                        android:text="Include RAM Scanner Tab Inside Floating Mod Menu"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="11sp"
+                        android:buttonTint="@color/accent_cyan" />
+
+                    <CheckBox
+                        android:id="@+id/plCbMenuNoAds"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="Also Remove Ads + SigKill Protection"
+                        android:textColor="@color/accent_emerald"
+                        android:textSize="11sp"
+                        android:buttonTint="@color/accent_emerald" />
+
+                    <CheckBox
+                        android:id="@+id/plCbMenuClone"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="false"
+                        android:text="Side-by-Side Clone (.detormod — Keep Original Installed)"
+                        android:textColor="@color/accent_purple"
+                        android:textSize="11sp"
+                        android:buttonTint="@color/accent_purple" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnBuildModMenu"
+                        android:layout_width="match_parent"
+                        android:layout_height="50dp"
+                        android:layout_marginTop="10dp"
+                        android:text="Build Floating Mod Menu APK"
+                        android:textColor="@color/bg_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/accent_purple"
+                        app:icon="@drawable/ic_spark"
+                        app:iconTint="@color/bg_primary"
+                        app:cornerRadius="10dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- =================================================== -->
+            <!-- TAB 4: RAM LAB (No-Root MemScanner + Float + Calc)  -->
+            <!-- =================================================== -->
+            <LinearLayout
+                android:id="@+id/plPanelRamLab"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- Card 1: No-Root In-Game RAM Scanner Injector -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="No-Root In-Game RAM Scanner (libdetormem.so)"
+                        android:textColor="@color/accent_emerald"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Bina Root ke game ke andar live Coins, Health, Gun Ammo, Vehicle Speed, Position (I32/FLT/I64/DBL + Unknown Fuzzy) scan, edit &amp; freeze karein."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <CheckBox
+                        android:id="@+id/plCbRamClone"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:checked="false"
+                        android:text="Side-by-Side Clone (.detormod)"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="11sp"
+                        android:buttonTint="@color/accent_cyan" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnInjectRamOnly"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="6dp"
+                        android:text="1-Tap Inject Floating RAM Scanner Into APK"
+                        android:textColor="@color/bg_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/accent_emerald"
+                        app:icon="@drawable/ic_bolt"
+                        app:iconTint="@color/bg_primary"
+                        app:cornerRadius="10dp" />
+                </LinearLayout>
+
+                <!-- Card 2: External Floating Window + Game Launcher -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Direct Game Launcher + External Floating Bubble"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Installed game ko direct launch karein — screen par floating D bubble rahega (Root .so bases + Offset Calc + Quick ARM64 Hex)."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnLaunchFloat"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="8dp"
+                        android:text="Launch Target Game + Floating Bubble"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_cyan"
+                        app:strokeColor="@color/accent_cyan"
+                        app:cornerRadius="10dp" />
+                </LinearLayout>
+
+                <!-- Card 3: Built-In Live Offset Calculator -> Direct Send To Patcher -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Runtime Offset Calculator (FoundAddr - LibBase)"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/plEtCalcBase"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="8dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="Library Base Hex (e.g. 0x7A10000000)"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp"
+                        android:singleLine="true" />
+
+                    <EditText
+                        android:id="@+id/plEtCalcAddr"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="6dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="Found RAM Addr Hex (e.g. 0x7A104D1A84)"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp"
+                        android:singleLine="true" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnCalcOffset"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="Calculate Offset"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnSendCalcToPatcher"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.1"
+                            android:layout_marginStart="8dp"
+                            android:text="Send -> Patcher"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/plTvCalcResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:text="Result: 0x0"
+                        android:textColor="@color/accent_emerald"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- SHARED OUTPUT ACTIONS CARD -->
+            <LinearLayout
+                android:id="@+id/plLayoutOutput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:background="@drawable/bg_card"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/plTvSuccessInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Ready!"
+                    android:textColor="@color/accent_emerald"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnInstallOut"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:text="Install APK"
+                        android:textSize="11sp"
+                        android:textColor="@color/bg_primary"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/accent_emerald"
+                        app:cornerRadius="8dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnShareOut"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="Share APK"
+                        android:textSize="11sp"
+                        android:textColor="@color/accent_cyan"
+                        app:strokeColor="@color/accent_cyan"
+                        app:cornerRadius="8dp" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/plBtnUninstallOrig"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="36dp"
+                    android:layout_marginTop="6dp"
+                    android:text="Uninstall Original App First"
+                    android:textSize="10sp"
+                    android:textColor="@color/accent_red"
+                    app:strokeColor="@color/accent_red"
+                    app:cornerRadius="8dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- SHARED LIVE PRO LAB CONSOLE -->
+            <TextView
+                android:id="@+id/plTvConsole"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:padding="10dp"
+                android:background="@drawable/bg_terminal"
+                android:fontFamily="monospace"
+                android:text="[ProLab v7.0 Ultra] Dedicated Dumper • Safe Patcher • Mod Menu Builder • RAM Lab ready."
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textIsSelectable="true" />
+
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

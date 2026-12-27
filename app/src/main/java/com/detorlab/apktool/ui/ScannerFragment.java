@@ -99,7 +99,7 @@ public class ScannerFragment extends Fragment {
 
         btnGoPatcher.setOnClickListener(view -> {
             if (getActivity() instanceof MainActivity) {
-                ((MainActivity) getActivity()).switchToTab(R.id.nav_patcher);
+                ((MainActivity) getActivity()).openClassicPatcher();
             }
         });
 
@@ -135,7 +135,7 @@ public class ScannerFragment extends Fragment {
                 + "<b>High-Risk Perms:</b> " + r.highRiskPermissions.size() + "/" + r.allPermissions.size() + "\n"
                 + "<b>SHA-256:</b> <code>" + r.sha256 + "</code>"
                 + "</blockquote>\n"
-                + "<b>Scanned with Detor APK Tool v6.1 Ultra • @DetorLab</b>";
+                + "<b>Scanned with Detor APK Tool v7.0 Ultra • @DetorLab</b>";
 
         ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {

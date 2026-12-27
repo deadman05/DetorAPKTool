@@ -119,25 +119,33 @@ public class ElfArm64Patcher {
         public final String libPath;
         public final long fileOffset;
         public final byte[] patchBytes;
-        public final String label;
+        public String label;
         public final byte[] expectedOriginalBytes;
+        public boolean autoApply;
 
         public NativePatchRule(String libPath, long fileOffset, byte[] patchBytes, String label) {
-            this(libPath, fileOffset, patchBytes, label, null);
+            this(libPath, fileOffset, patchBytes, label, null, false);
         }
 
         public NativePatchRule(String libPath, long fileOffset, byte[] patchBytes, String label, byte[] expectedOriginalBytes) {
+            this(libPath, fileOffset, patchBytes, label, expectedOriginalBytes, false);
+        }
+
+        public NativePatchRule(String libPath, long fileOffset, byte[] patchBytes, String label,
+                               byte[] expectedOriginalBytes, boolean autoApply) {
             this.libPath = libPath;
             this.fileOffset = fileOffset;
             this.patchBytes = patchBytes;
             this.label = label;
             this.expectedOriginalBytes = expectedOriginalBytes;
+            this.autoApply = autoApply;
         }
 
         public String summary() {
             String shortLib = libPath.contains("/") ? libPath.substring(libPath.lastIndexOf('/') + 1) : libPath;
-            return String.format(Locale.US, "%s @ 0x%X -> %s (%s)",
-                    shortLib, fileOffset, label, bytesToHex(patchBytes));
+            return String.format(Locale.US, "%s @ 0x%X -> %s (%s)%s",
+                    shortLib, fileOffset, label, bytesToHex(patchBytes),
+                    expectedOriginalBytes != null ? " [SAFE-GUARD]" : "");
         }
     }
 
@@ -858,7 +866,8 @@ public class ElfArm64Patcher {
         {"Gun & Combat", "weapon,gun,ammo,recoil,firerate,damage,reload,aim,bullet,shoot"},
         {"Health & Survival", "health,hp,armor,shield,godmode,immortal,die,dead,driver down,head_hit"},
         {"Car & Vehicle", "vehicle,car,speed,fuel,nitro,torque,engine,boost,wheel,out of fuel"},
-        {"Skins & Economy", "skin,unlock,cosmetic,outfit,coin,gem,vip,pro,shop,money,gold,not enough"}
+        {"Skins & Economy", "skin,unlock,cosmetic,outfit,coin,gem,vip,pro,shop,money,gold,not enough"},
+        {"Anti-Cheat & Security", "root,frida,magisk,ptrace,debugger,tamper,signature,integrity,ssl,pinning,cheat,ban,emulator"}
     };
 
     public static Map<String, List<CategorizedOffsetHit>> scanCategorizedOffsets(
@@ -1020,6 +1029,112 @@ public class ElfArm64Patcher {
         }
         sb.insert(0, "=== SAFE OFFSET PATCH VERIFICATION ===\nValid Rules: " + safeCount
                 + " | Warnings: " + warnCount + "\nOnly .so bytes will be modified; DEX & assets stay untouched.\n\n");
+        return sb.toString();
+    }
+
+
+    // ==================== v7.0 ULTRA: BATCH OFFSET IMPORTER & C++ HEADER EXPORTER ====================
+
+    /**
+     * Parses multi-line offset batch scripts in flexible formats:
+     *   0x4D1A84 = 1F 20 03 D5 // Unlimited Fuel
+     *   0x628A24 | 17 00 00 14 | No Flip Freeze
+     *   libgame.so:0x3F7024:35 00 00 14:Free Gems
+     */
+    public static List<NativePatchRule> parseBatchOffsetScript(
+            String scriptText, String defaultLibPath, byte[] soBytesForGuard
+    ) {
+        List<NativePatchRule> rules = new ArrayList<>();
+        if (scriptText == null || scriptText.trim().isEmpty()) return rules;
+        String baseLib = (defaultLibPath != null && !defaultLibPath.isEmpty())
+                ? defaultLibPath : "lib/arm64-v8a/libgame.so";
+
+        String[] lines = scriptText.split("\n");
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
+
+            String label = "";
+            int commentIdx = line.indexOf("//");
+            if (commentIdx >= 0) {
+                label = line.substring(commentIdx + 2).trim();
+                line = line.substring(0, commentIdx).trim();
+            }
+
+            String libPath = baseLib;
+            String offStr = "";
+            String hexStr = "";
+
+            if (line.contains("|")) {
+                String[] parts = line.split("\\|");
+                if (parts.length >= 2) {
+                    offStr = parts[0].trim();
+                    hexStr = parts[1].trim();
+                    if (parts.length >= 3 && label.isEmpty()) label = parts[2].trim();
+                }
+            } else if (line.contains("=")) {
+                String[] parts = line.split("=", 2);
+                offStr = parts[0].trim();
+                hexStr = parts[1].trim();
+            } else if (line.contains(":")) {
+                String[] parts = line.split(":");
+                if (parts.length >= 3 && parts[0].toLowerCase(Locale.US).endsWith(".so")) {
+                    String libName = parts[0].trim();
+                    libPath = libName.contains("/") ? libName : ("lib/arm64-v8a/" + libName);
+                    offStr = parts[1].trim();
+                    hexStr = parts[2].trim();
+                    if (parts.length >= 4 && label.isEmpty()) label = parts[3].trim();
+                } else if (parts.length >= 2) {
+                    offStr = parts[0].trim();
+                    hexStr = parts[1].trim();
+                }
+            } else {
+                String[] parts = line.split("\\s+", 2);
+                if (parts.length == 2) {
+                    offStr = parts[0].trim();
+                    hexStr = parts[1].trim();
+                }
+            }
+
+            long offset = parseHexOffset(offStr);
+            byte[] patchBytes = parseHexBytes(hexStr);
+            if (offset < 64 || patchBytes == null || patchBytes.length == 0) continue;
+            if (label.isEmpty()) {
+                label = "Batch_0x" + Long.toHexString(offset).toUpperCase(Locale.US);
+            }
+
+            byte[] origGuard = null;
+            if (soBytesForGuard != null && libPath.equals(baseLib)
+                    && offset + patchBytes.length <= soBytesForGuard.length) {
+                origGuard = new byte[patchBytes.length];
+                System.arraycopy(soBytesForGuard, (int) offset, origGuard, 0, origGuard.length);
+            }
+            rules.add(new NativePatchRule(libPath, offset, patchBytes, label, origGuard, false));
+        }
+        return rules;
+    }
+
+    public static String exportOffsetsAsCppHeader(
+            String shortLib, Map<String, List<CategorizedOffsetHit>> grouped
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("// Generated by Detor APK Tool v7.0 Ultra (@DetorLab)\n");
+        sb.append("// Target Library: ").append(shortLib).append("\n");
+        sb.append("#pragma once\n#include <cstdint>\n\n");
+        sb.append("namespace DetorOffsets {\n");
+        int idx = 0;
+        for (Map.Entry<String, List<CategorizedOffsetHit>> e : grouped.entrySet()) {
+            sb.append("    // === ").append(e.getKey()).append(" (").append(e.getValue().size()).append(") ===\n");
+            for (CategorizedOffsetHit h : e.getValue()) {
+                String cleanId = h.name.replaceAll("[^A-Za-z0-9_]", "_").replaceAll("_+", "_");
+                if (cleanId.length() > 36) cleanId = cleanId.substring(0, 36);
+                if (cleanId.isEmpty() || Character.isDigit(cleanId.charAt(0))) cleanId = "OFF_" + cleanId;
+                sb.append(String.format(Locale.US, "    constexpr uintptr_t %s_%d = 0x%X; // %s\n",
+                        cleanId, ++idx, h.fileOffset, h.source));
+            }
+            sb.append("\n");
+        }
+        sb.append("} // namespace DetorOffsets\n");
         return sb.toString();
     }
 

@@ -326,6 +326,7 @@ public class ApkRepackerSigner {
                                                 item.put("vaddr", String.format(Locale.US, "0x%X", vaddr));
                                                 item.put("patchHex", ElfArm64Patcher.bytesToHex(rule.patchBytes));
                                                 item.put("origHex", ElfArm64Patcher.bytesToHex(origBytes));
+                                                item.put("autoApply", rule.autoApply);
                                                 modMenuEntries.put(item);
                                                 nativePatchesApplied++;
                                                 log.onLog(String.format(Locale.US, "      [Toggle+] %s @ 0x%X (vaddr=0x%X)",
@@ -417,7 +418,9 @@ public class ApkRepackerSigner {
                         String title = (options.modMenuTitle != null && !options.modMenuTitle.trim().isEmpty())
                                 ? options.modMenuTitle.trim() : "Detor Mod Menu • @DetorLab";
                         cfg.put("title", title);
-                        cfg.put("author", "@iTsDetor");
+                        cfg.put("author", options.modMenuAuthor != null ? options.modMenuAuthor : "@DetorLab");
+                        cfg.put("accentColor", options.modMenuAccentHex != null ? options.modMenuAccentHex : "#10B981");
+                        cfg.put("includeRamScanner", options.modMenuIncludeRamScanner);
                         cfg.put("mods", modMenuEntries);
                         byte[] cfgBytes = cfg.toString(2).getBytes(StandardCharsets.UTF_8);
                         String cfgPath = "assets/detor_modmenu.json";

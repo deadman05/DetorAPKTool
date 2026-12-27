@@ -112,6 +112,10 @@ public class DexAdPatcher {
         public boolean injectMemScanner = false;
         public boolean buildFloatingModMenu = false;
         public String modMenuTitle = "Detor Mod Menu • @DetorLab";
+        public String modMenuAuthor = "@DetorLab";
+        public String modMenuAccentHex = "#10B981";
+        public boolean modMenuIncludeRamScanner = true;
+        public boolean bypassAntiDebug = false;
         public String newAppName = null;
         public String newPackageName = null;
         public String newVersionName = null;
@@ -143,6 +147,7 @@ public class DexAdPatcher {
             return stubAdSdks || neutralizeAdUrls || removeTelegramPopups
                     || bypassSslPinning || bypassRootCheck || disableForceUpdate
                     || bypassFlagSecure
+                    || bypassAntiDebug
                     || !customStringReplacements.isEmpty()
                     || !customBlockedAdHosts.isEmpty()
                     || !customMethodMods.isEmpty()
@@ -221,6 +226,16 @@ public class DexAdPatcher {
     private static final Set<String> SAFE_SKIP_METHODS = new HashSet<>(Arrays.asList(
         "<init>", "<clinit>", "destroy", "onDestroy", "dispose", "close",
         "pause", "onPause", "resume", "onResume", "equals", "hashCode", "toString"
+    ));
+
+    private static final Set<String> ANTI_DEBUG_TAMPER_FALSE = new HashSet<>(Arrays.asList(
+        "isdebuggerconnected", "waitingfordebugger", "istampered", "isappmodified",
+        "isfridarunning", "checktracerpid", "ishooked", "isapkmodified",
+        "issignatureinvalid", "isdebuggable"
+    ));
+
+    private static final Set<String> ANTI_TAMPER_TRUE = new HashSet<>(Arrays.asList(
+        "verifyinstaller", "isinstalledfromplaystore", "isvalidsignature", "checkintegrity"
     ));
 
     private static final Set<String> ROOT_EMU_BOOL_METHODS = new HashSet<>(Arrays.asList(
@@ -358,6 +373,29 @@ public class DexAdPatcher {
                                 stats.rootChecksBypassed++;
                                 stats.modified = true;
                                 return cloneWithImpl(method, stub);
+                            }
+                        }
+
+                        // 3b. v7.0 Light Anti-Debug / Anti-Tamper / Installer Check Bypass
+                        if (options.bypassAntiDebug && "Z".equals(method.getReturnType())) {
+                            String cls = method.getDefiningClass();
+                            if (!cls.startsWith("Landroid/") && !cls.startsWith("Landroidx/")) {
+                                String ml = method.getName().toLowerCase(Locale.US);
+                                if (ANTI_DEBUG_TAMPER_FALSE.contains(ml)) {
+                                    MethodImplementation stub = buildCustomModStub(method, MOD_RETURN_FALSE, options);
+                                    if (stub != null) {
+                                        stats.rootChecksBypassed++;
+                                        stats.modified = true;
+                                        return cloneWithImpl(method, stub);
+                                    }
+                                } else if (ANTI_TAMPER_TRUE.contains(ml)) {
+                                    MethodImplementation stub = buildCustomModStub(method, MOD_RETURN_TRUE, options);
+                                    if (stub != null) {
+                                        stats.rootChecksBypassed++;
+                                        stats.modified = true;
+                                        return cloneWithImpl(method, stub);
+                                    }
+                                }
                             }
                         }
 

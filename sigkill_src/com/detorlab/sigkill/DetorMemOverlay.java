@@ -53,6 +53,9 @@ public final class DetorMemOverlay {
     private static final Handler sMain = new Handler(Looper.getMainLooper());
 
     private static String sMenuTitle = "Detor Mod Menu • @DetorLab";
+    private static String sMenuAuthor = "@DetorLab";
+    private static String sAccentHex = "#10B981";
+    private static boolean sIncludeRamTab = true;
     private static final List<ModToggleItem> sModItems = new ArrayList<ModToggleItem>();
     private static int sActiveTab = 0; // 0 = Mod Menu, 1 = RAM Scanner
     private static int sSelectedType = 0; // 0=I32, 1=FLT, 2=I64, 3=DBL
@@ -67,8 +70,9 @@ public final class DetorMemOverlay {
         String patchHex;
         String origHex;
         boolean enabled;
+        boolean autoApply;
 
-        ModToggleItem(String name, String lib, long vaddr, String fileOffsetHex, String patchHex, String origHex) {
+        ModToggleItem(String name, String lib, long vaddr, String fileOffsetHex, String patchHex, String origHex, boolean autoApply) {
             this.name = name;
             this.lib = lib;
             this.vaddr = vaddr;
@@ -76,6 +80,7 @@ public final class DetorMemOverlay {
             this.patchHex = patchHex;
             this.origHex = origHex;
             this.enabled = false;
+            this.autoApply = autoApply;
         }
     }
 
@@ -94,6 +99,7 @@ public final class DetorMemOverlay {
                         @Override
                         public void run() {
                             attachBubble(activity);
+                            runAutoApplyTogglesOnce();
                         }
                     }, 500L);
                 }
@@ -122,6 +128,11 @@ public final class DetorMemOverlay {
             JSONObject root = new JSONObject(json);
             String t = root.optString("title", "");
             if (t != null && t.trim().length() > 0) sMenuTitle = t.trim();
+            String au = root.optString("author", "");
+            if (au != null && au.trim().length() > 0) sMenuAuthor = au.trim();
+            String ac = root.optString("accentColor", "");
+            if (ac != null && ac.startsWith("#") && ac.length() == 7) sAccentHex = ac;
+            sIncludeRamTab = root.optBoolean("includeRamScanner", true);
 
             JSONArray arr = root.optJSONArray("mods");
             if (arr != null) {
@@ -135,7 +146,8 @@ public final class DetorMemOverlay {
                     String origHex = o.optString("origHex", "");
                     long vaddr = parseHexLong(vaddrStr);
                     if (vaddr > 0 && patchHex.length() >= 2) {
-                        sModItems.add(new ModToggleItem(name, lib, vaddr, foffStr, patchHex, origHex));
+                        boolean autoAp = o.optBoolean("autoApply", false);
+                        sModItems.add(new ModToggleItem(name, lib, vaddr, foffStr, patchHex, origHex, autoAp));
                     }
                 }
             }
@@ -174,7 +186,7 @@ public final class DetorMemOverlay {
             final TextView bubble = new TextView(act);
             bubble.setTag(TAG_BUBBLE);
             bubble.setText("D");
-            bubble.setTextColor(Color.parseColor("#10B981"));
+            bubble.setTextColor(Color.parseColor(sAccentHex));
             bubble.setTextSize(18f);
             bubble.setTypeface(Typeface.DEFAULT_BOLD);
             bubble.setGravity(Gravity.CENTER);
@@ -182,7 +194,7 @@ public final class DetorMemOverlay {
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
             bg.setColor(Color.parseColor("#E60F172A"));
-            bg.setStroke(dp(act, 2), Color.parseColor("#10B981"));
+            bg.setStroke(dp(act, 2), Color.parseColor(sAccentHex));
             bubble.setBackground(bg);
 
             int size = dp(act, 46);
@@ -246,7 +258,7 @@ public final class DetorMemOverlay {
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setCornerRadius(dp(act, 14));
         cardBg.setColor(Color.parseColor("#F40B1220"));
-        cardBg.setStroke(dp(act, 1), Color.parseColor("#10B981"));
+        cardBg.setStroke(dp(act, 1), Color.parseColor(sAccentHex));
         panel.setBackground(cardBg);
 
         // Header Row
@@ -255,8 +267,8 @@ public final class DetorMemOverlay {
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(act);
-        title.setText(sMenuTitle);
-        title.setTextColor(Color.parseColor("#10B981"));
+        title.setText(sMenuTitle + " • " + sMenuAuthor);
+        title.setTextColor(Color.parseColor(sAccentHex));
         title.setTextSize(13f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -277,6 +289,7 @@ public final class DetorMemOverlay {
         tabBar.addView(btnTabMenu, new LinearLayout.LayoutParams(0, dp(act, 30), 1f));
         LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(0, dp(act, 30), 1f);
         tp2.leftMargin = dp(act, 6);
+        btnTabScan.setVisibility(sIncludeRamTab ? View.VISIBLE : View.GONE);
         tabBar.addView(btnTabScan, tp2);
         panel.addView(tabBar);
 
@@ -499,7 +512,7 @@ public final class DetorMemOverlay {
                             Toast.makeText(act, "Valid lib, hex offset & bytes daalein", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        sModItems.add(new ModToggleItem(nm, lib, vaddr, offStr, hex, ""));
+                        sModItems.add(new ModToggleItem(nm, lib, vaddr, offStr, hex, "", false));
                         if (onAdded != null) onAdded.run();
                     }
                 })
@@ -854,4 +867,35 @@ public final class DetorMemOverlay {
         g.setStroke(dp(ctx, 1), col);
         b.setBackground(g);
     }
+
+    private static volatile boolean sAutoAppliedDone = false;
+
+    private static void runAutoApplyTogglesOnce() {
+        if (sAutoAppliedDone || sModItems.isEmpty()) return;
+        boolean anyAuto = false;
+        for (int i = 0; i < sModItems.size(); i++) {
+            if (sModItems.get(i).autoApply && !sModItems.get(i).enabled) { anyAuto = true; break; }
+        }
+        if (!anyAuto) { sAutoAppliedDone = true; return; }
+        sMain.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!DetorMemNative.ensureLoaded()) return;
+                boolean allDone = true;
+                for (int i = 0; i < sModItems.size(); i++) {
+                    ModToggleItem it = sModItems.get(i);
+                    if (it.autoApply && !it.enabled) {
+                        String res = DetorMemNative.nativeTogglePatch(it.lib, it.vaddr, it.patchHex, it.origHex, true);
+                        if (res != null && res.startsWith("OK|")) {
+                            it.enabled = true;
+                        } else {
+                            allDone = false;
+                        }
+                    }
+                }
+                if (allDone) sAutoAppliedDone = true;
+            }
+        }, 1600L);
+    }
+
 }

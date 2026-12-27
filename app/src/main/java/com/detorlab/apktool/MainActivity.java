@@ -20,6 +20,7 @@ import com.detorlab.apktool.ui.AppsFragment;
 import com.detorlab.apktool.ui.InspectorFragment;
 import com.detorlab.apktool.ui.ModEditorFragment;
 import com.detorlab.apktool.ui.PatcherFragment;
+import com.detorlab.apktool.ui.ProLabFragment;
 import com.detorlab.apktool.ui.ScannerFragment;
 import com.detorlab.apktool.util.FileHelper;
 import com.detorlab.apktool.util.KeystoreManager;
@@ -64,8 +65,8 @@ public class MainActivity extends AppCompatActivity {
             if (id == R.id.nav_scanner) {
                 loadFragment(new ScannerFragment());
                 return true;
-            } else if (id == R.id.nav_patcher) {
-                loadFragment(new PatcherFragment());
+            } else if (id == R.id.nav_prolab) {
+                loadFragment(new ProLabFragment());
                 return true;
             } else if (id == R.id.nav_modder) {
                 loadFragment(new ModEditorFragment());
@@ -91,6 +92,10 @@ public class MainActivity extends AppCompatActivity {
 
     public void openInspector() {
         loadFragment(new InspectorFragment());
+    }
+
+    public void openClassicPatcher() {
+        loadFragment(new PatcherFragment());
     }
 
     private void loadFragment(Fragment fragment) {
@@ -177,7 +182,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView credit = new TextView(this);
         credit.setPadding(0, 28, 0, 0);
-        credit.setText("Detor APK Tool v6.1 Ultra\nDeveloped by @iTsDetor | @DetorLab\nNative ARM64 .so Patcher • Asset Editor • 1-Click Modder • Strict Purchase Filter • Bot-Safe God Mode • Anti-Root/Update • Anti-Split • SigKill • Cloner • Diff • AdShield VPN");
+        credit.setText("Detor APK Tool v7.0 Ultra\nDeveloped by @iTsDetor | @DetorLab\nNative ARM64 .so Patcher • Asset Editor • 1-Click Modder • Strict Purchase Filter • Bot-Safe God Mode • Anti-Root/Update • Anti-Split • SigKill • Cloner • Diff • AdShield VPN");
         credit.setTextSize(12f);
         layout.addView(credit);
 

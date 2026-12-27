@@ -2,8 +2,9 @@
 <resources>
     <string name="app_name">Detor APK Tool</string>
     <string name="nav_scanner">Scanner</string>
-    <string name="nav_patcher">Patcher</string>
-    <string name="nav_modder">1-Click</string>
+    <string name="nav_modder">Modder</string>
+    <string name="nav_prolab">Pro Lab</string>
     <string name="nav_adshield">AdShield</string>
     <string name="nav_apps">Apps</string>
+    <string name="default_author">@DetorLab</string>
 </resources>
