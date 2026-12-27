@@ -1441,4 +1441,108 @@ public class ElfArm64Patcher {
         return sb.toString();
     }
 
+
+    // ==================== v8.0 ULTRA: ARM64 RAW LINUX SYSCALL (SVC #0) SCANNER ====================
+
+    public static class SyscallHit {
+        public final String libPath;
+        public final long svcOffset;
+        public final long funcStartOffset;
+        public final int syscallNum;
+        public final String syscallName;
+
+        public SyscallHit(String libPath, long svcOffset, long funcStartOffset, int syscallNum, String syscallName) {
+            this.libPath = libPath;
+            this.svcOffset = svcOffset;
+            this.funcStartOffset = funcStartOffset;
+            this.syscallNum = syscallNum;
+            this.syscallName = syscallName;
+        }
+
+        public String displayLine() {
+            String funcPart = (funcStartOffset >= 0 && funcStartOffset != svcOffset)
+                    ? String.format(Locale.US, " | FUNC 0x%X", funcStartOffset) : "";
+            String numPart = (syscallNum >= 0) ? ("#" + syscallNum + " " + syscallName) : "dynamic X8";
+            return String.format(Locale.US, "[SVC 0x%X%s] %s", svcOffset, funcPart, numPart);
+        }
+    }
+
+    /**
+     * Scans executable ARM64 .text segments for raw `SVC #0` (0xD4000001) Linux syscalls
+     * used by anti-cheats (libanogs.so, libpairipcore.so) to bypass user-space libc hooks!
+     */
+    public static List<SyscallHit> scanArm64Syscalls(String libPath, byte[] data, int maxHits) {
+        List<SyscallHit> hits = new ArrayList<>();
+        if (data == null || data.length < 64 || !isValidArm64Elf(data)) return hits;
+        List<LoadSegment> loads = parseLoadSegments(data);
+        if (loads.isEmpty()) return hits;
+
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        for (LoadSegment seg : loads) {
+            if ((seg.pFlags & 1) == 0) continue; // executable only
+            long segStart = seg.pOffset;
+            long segEnd = Math.min(data.length, seg.pOffset + seg.pFilesz);
+            int count = (int) ((segEnd - segStart) / 4);
+            for (int idx = 0; idx < count; idx++) {
+                int pos = (int) (segStart + (long) idx * 4);
+                int insn = buf.getInt(pos);
+                if (insn == 0xD4000001) { // SVC #0
+                    int sysNum = -1;
+                    // Back-trace up to 8 instructions to find MOVZ W8/X8, #imm16
+                    for (int back = 1; back <= 8 && (idx - back) >= 0; back++) {
+                        int pi = buf.getInt(pos - back * 4);
+                        // MOVZ W8, #imm16 (0x52800008) or MOVZ X8, #imm16 (0xD2800008), hw=0
+                        if ((pi & 0x7FE0001F) == 0x52800008) {
+                            sysNum = (pi >>> 5) & 0xFFFF;
+                            break;
+                        }
+                    }
+                    long funcStart = findEnclosingFunctionStart(buf, segStart, pos);
+                    hits.add(new SyscallHit(libPath, pos, funcStart, sysNum, resolveAarch64SyscallName(sysNum)));
+                    if (hits.size() >= maxHits) return hits;
+                }
+            }
+        }
+        return hits;
+    }
+
+    public static String resolveAarch64SyscallName(int nr) {
+        switch (nr) {
+            case 29: return "ioctl";
+            case 48: return "faccessat";
+            case 56: return "openat (File/Maps/APK Scan)";
+            case 57: return "close";
+            case 61: return "getdents64 (Dir Scan)";
+            case 62: return "lseek";
+            case 63: return "read";
+            case 64: return "write";
+            case 67: return "pread64";
+            case 78: return "readlinkat (Proc/FD Scan)";
+            case 79: return "newfstatat";
+            case 80: return "fstat";
+            case 93: return "exit";
+            case 94: return "exit_group";
+            case 117: return "ptrace (Anti-Debug!)";
+            case 129: return "kill (Crash/Abort)";
+            case 130: return "tkill (Crash/Abort)";
+            case 131: return "tgkill (Crash/Abort)";
+            case 134: return "rt_sigaction";
+            case 160: return "uname";
+            case 167: return "prctl";
+            case 172: return "getpid";
+            case 173: return "getppid";
+            case 178: return "gettid";
+            case 198: return "socket";
+            case 203: return "connect";
+            case 215: return "munmap";
+            case 220: return "clone";
+            case 221: return "execve";
+            case 222: return "mmap";
+            case 226: return "mprotect";
+            case 270: return "process_vm_readv";
+            case 271: return "process_vm_writev";
+            default: return nr >= 0 ? ("sys_" + nr) : "unknown";
+        }
+    }
+
 }

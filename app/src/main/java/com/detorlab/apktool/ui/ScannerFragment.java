@@ -24,7 +24,6 @@ import com.detorlab.apktool.MainActivity;
 import com.detorlab.apktool.R;
 import com.detorlab.apktool.SharedApkState;
 import com.detorlab.apktool.engine.ApkScanner;
-import com.detorlab.apktool.engine.GameProtectionAnalyzer;
 import com.detorlab.apktool.engine.VirusTotalClient;
 import com.detorlab.apktool.model.ScanReport;
 import com.detorlab.apktool.util.FileHelper;
@@ -136,7 +135,7 @@ public class ScannerFragment extends Fragment {
                 + "<b>High-Risk Perms:</b> " + r.highRiskPermissions.size() + "/" + r.allPermissions.size() + "\n"
                 + "<b>SHA-256:</b> <code>" + r.sha256 + "</code>"
                 + "</blockquote>\n"
-                + "<b>Scanned with Detor APK Tool v7.2 Ultra • @DetorLab</b>";
+                + "<b>Scanned with Detor APK Tool v8.0 Ultra • @DetorLab</b>";
 
         ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
@@ -254,28 +253,6 @@ public class ScannerFragment extends Fragment {
                 + "APK SHA-256: " + r.sha256 + "\n"
                 + "APK MD5: " + r.md5;
         tvSignatureBody.setText(sigText);
-
-        // v7.2: Automatically append Engine & Anti-Cheat / Packer analysis to Scanner view!
-        File curApk = SharedApkState.getCurrentApkFile();
-        if (curApk != null && curApk.exists()) {
-            executor.execute(() -> {
-                try {
-                    GameProtectionAnalyzer.AnalysisReport prot = SharedApkState.getLastProtectionReport();
-                    if (prot == null) {
-                        prot = GameProtectionAnalyzer.analyze(
-                                requireContext(), curApk, SharedApkState.getCurrentSplitFiles());
-                        SharedApkState.setLastProtectionReport(prot);
-                    }
-                    final String extra = "\n\n=== ENGINE & ANTI-CHEAT DETECTOR ===\n"
-                            + "Engine: " + prot.engineName + " | Mod Risk: " + prot.riskLevel
-                            + (prot.detectedProtections.isEmpty()
-                            ? "\nShields: None detected (Mod-Friendly)"
-                            : ("\nShields: " + String.join(", ", prot.detectedProtections)))
-                            + (prot.hasUnityActkObscured ? "\nNote: Unity ACTk ObscuredInt detected (use XOR Scan / Saves Editor)" : "");
-                    runOnUi(() -> tvSignatureBody.setText(sigText + extra));
-                } catch (Throwable ignored) {}
-            });
-        }
     }
 
     private void runOnUi(Runnable action) {

@@ -15,7 +15,7 @@
         app:tabIndicatorColor="@color/accent_emerald"
         app:tabSelectedTextColor="@color/accent_emerald"
         app:tabTextColor="@color/text_secondary"
-        app:tabMode="fixed" />
+        app:tabMode="scrollable" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -293,6 +293,38 @@
                             app:icon="@drawable/ic_export"
                             app:iconSize="14dp"
                             app:iconTint="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnSvcSyscallScan"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.1"
+                            android:text="SVC #0 Syscalls"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_red"
+                            app:strokeColor="@color/accent_red"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnFullSecurityReport"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Anti-Cheat Audit"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
 
@@ -631,6 +663,21 @@
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnGenCppBypass"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="8dp"
+                        android:text="Generate C++ NDK Bypass / Dobby Hook Code (.cpp)"
+                        android:textSize="10.5sp"
+                        android:textColor="@color/accent_purple"
+                        app:strokeColor="@color/accent_purple"
+                        app:icon="@drawable/ic_code"
+                        app:iconSize="15dp"
+                        app:iconTint="@color/accent_purple"
+                        app:cornerRadius="8dp" />
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/plBtnClassicPatcher"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="match_parent"
@@ -847,7 +894,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:text="Bina Root ke game ke andar Live SpeedHack (0.5x..10x), RAM/XOR ObscuredInt Scanner, Batch Edit/Freeze, Struct Explorer (+128B), Live .so RAM Dumper &amp; PlayerPrefs/Saves Editor chalayein!"
+                        android:text="Bina Root ke game ke andar live Coins, Health, Gun Ammo, Vehicle Speed, Position (I32/FLT/I64/DBL + Unknown Fuzzy) scan, edit &amp; freeze karein."
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
 
@@ -1004,6 +1051,233 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- =================================================== -->
+            <!-- TAB 5: DATA / PAK (Shizuku /Android/data & .pak/.lua)-->
+            <!-- =================================================== -->
+            <LinearLayout
+                android:id="@+id/plPanelDataPak"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- Card 1: Shizuku Privileged Bridge -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Shizuku /Android/data &amp; Paks Manager"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/plTvShizukuStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:padding="8dp"
+                        android:background="@drawable/bg_terminal"
+                        android:fontFamily="monospace"
+                        android:text="Checking Shizuku status..."
+                        android:textColor="@color/accent_amber"
+                        android:textSize="10sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnGrantShizuku"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.15"
+                            android:text="Grant Shizuku"
+                            android:textSize="10sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnShizukuInstall"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.15"
+                            android:layout_marginStart="6dp"
+                            android:text="Silent Install APK"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Card 2: Quick Game Data Shortcuts & Directory Explorer -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Quick Game Paths &amp; File Operations"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnPathBgmiPaks"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:text="BGMI Paks"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_amber"
+                            app:strokeColor="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnPathBgmiFiles"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:text="BGMI files/"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnPathTargetData"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:text="Target Data"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/plEtDataPath"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="8dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_terminal"
+                        android:hint="/sdcard/Android/data/..."
+                        android:text="/sdcard/Android/data/com.pubg.imobile/files/UE4Game/ShadowTrackerExtra/ShadowTrackerExtra/Saved/Paks"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/accent_cyan"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="10.5sp"
+                        android:singleLine="true" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnBrowseDataDir"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1.15"
+                            android:text="Browse Folder"
+                            android:textSize="10.5sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnInjectDataFile"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1.15"
+                            android:layout_marginStart="8dp"
+                            android:text="Inject .pak/.lua"
+                            android:textSize="10.5sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnInspectPakLua"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.15"
+                            android:text="Inspect .pak/.lua"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnRestoreBackup"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Restore Backup"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/plTvDataPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="8dp"
+                        android:background="@drawable/bg_terminal"
+                        android:fontFamily="monospace"
+                        android:text="Tip: Tap 'Grant Shizuku' -> 'Browse Folder' to view, backup, inspect or delete /Android/data files &amp; Paks."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <!-- SHARED OUTPUT ACTIONS CARD -->
             <LinearLayout
                 android:id="@+id/plLayoutOutput"
@@ -1079,7 +1353,7 @@
                 android:padding="10dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[ProLab v7.2 Ultra] Dedicated Dumper • Safe Patcher • Mod Menu Builder • RAM Lab ready."
+                android:text="[ProLab v8.0 Ultra] Dedicated Dumper • Safe Patcher • Mod Menu Builder • RAM Lab ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textIsSelectable="true" />

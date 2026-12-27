@@ -34,6 +34,11 @@ import com.detorlab.apktool.MainActivity;
 import com.detorlab.apktool.R;
 import com.detorlab.apktool.SharedApkState;
 import com.detorlab.apktool.engine.ApkRepackerSigner;
+import com.detorlab.apktool.engine.BypassCodeGenerator;
+import com.detorlab.apktool.engine.ShizukuDataManager;
+import com.detorlab.apktool.engine.Ue4PakAnalyzer;
+import android.content.pm.PackageManager;
+import rikka.shizuku.Shizuku;
 import com.detorlab.apktool.engine.CustomHookStore;
 import com.detorlab.apktool.engine.DexAdPatcher;
 import com.detorlab.apktool.engine.ElfArm64Patcher;
@@ -60,7 +65,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Detor APK Tool v7.0 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
+ * Detor APK Tool v8.0 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
  * 4 Clean Separate Sections:
  *   0: Dumper   (Engine/Anti-Cheat Guard, .so Libs, Auto-Hooks, Categorized Dumper, Unity Metadata, dump.cs, XREF, AOB, .h/.txt Export)
  *   1: Patcher  (ARM64 ASM Builder, Disasm, Batch Offset Importer, Safe Orig-Bytes Guard, Safe Patch Offsets Only, Export .so)
@@ -72,14 +77,15 @@ public class ProLabFragment extends Fragment {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private TabLayout plTabs;
-    private LinearLayout plPanelDumper, plPanelPatcher, plPanelModMenu, plPanelRamLab, plLayoutOutput;
+    private LinearLayout plPanelDumper, plPanelPatcher, plPanelModMenu, plPanelRamLab, plPanelDataPak, plLayoutOutput;
     private TextView plTvTarget, plTvProtectionBanner, plTvDumperStats, plTvQueueSummary,
-            plTvMenuSwitchesPreview, plTvCalcResult, plTvSuccessInfo, plTvConsole;
+            plTvMenuSwitchesPreview, plTvCalcResult, plTvSuccessInfo, plTvConsole,
+            plTvShizukuStatus, plTvDataPreview;
     private ProgressBar plProgress;
     private MaterialButton plBtnPickLibDump, plBtnPickLibPatch, plBtnPickSymbol, plBtnArm64Preset,
             plBtnMenuTheme, plBtnUninstallOrig;
     private EditText plEtOffset, plEtPatchLabel, plEtPatchHex, plEtMenuTitle, plEtMenuAuthor,
-            plEtCalcBase, plEtCalcAddr;
+            plEtCalcBase, plEtCalcAddr, plEtDataPath;
     private CheckBox plCbOrigGuard, plCbAntiDebugBypass, plCbPatchClone,
             plCbMenuIncludeRam, plCbMenuNoAds, plCbMenuClone, plCbRamClone;
 
@@ -163,6 +169,85 @@ public class ProLabFragment extends Fragment {
                 });
             });
 
+    private final Shizuku.OnRequestPermissionResultListener shizukuPermListener = (requestCode, grantResult) -> {
+        if (requestCode == ShizukuDataManager.SHIZUKU_REQ_CODE) {
+            if (grantResult == PackageManager.PERMISSION_GRANTED && getContext() != null) {
+                ShizukuDataManager.ensureServiceBound(requireContext());
+                runOnUi(() -> {
+                    Toast.makeText(getContext(), "Shizuku Permission Granted!", Toast.LENGTH_SHORT).show();
+                    refreshShizukuStatusUi();
+                });
+            } else {
+                runOnUi(() -> Toast.makeText(getContext(), "Shizuku permission denied", Toast.LENGTH_SHORT).show());
+            }
+        }
+    };
+
+    private final ActivityResultLauncher<String[]> injectDataFilePicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null) return;
+                final String targetDir = plEtDataPath != null ? plEtDataPath.getText().toString().trim() : "";
+                if (targetDir.isEmpty()) {
+                    Toast.makeText(getContext(), "Target directory path empty", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                plProgress.setVisibility(View.VISIBLE);
+                executor.execute(() -> {
+                    try {
+                        String fileName = FileHelper.getFileName(requireContext(), uri);
+                        File cached = FileHelper.copyUriToCache(requireContext(), uri, fileName);
+                        String dstPath = (targetDir.endsWith("/") ? targetDir : (targetDir + "/")) + fileName;
+                        boolean ok = ShizukuDataManager.copyFile(cached.getAbsolutePath(), dstPath);
+                        cached.delete();
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            if (ok) {
+                                appendConsole("[DataInject OK] -> " + dstPath);
+                                plTvDataPreview.setText("Injected successfully:\n" + dstPath);
+                                Toast.makeText(getContext(), "Injected: " + fileName, Toast.LENGTH_LONG).show();
+                            } else {
+                                appendConsole("[DataInject FAIL] Grant Shizuku first!");
+                                Toast.makeText(getContext(), "Copy failed — Grant Shizuku permission first!", Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    } catch (Exception e) {
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            Toast.makeText(getContext(), "Inject error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            });
+
+    private final ActivityResultLauncher<String[]> inspectPakLuaPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null) return;
+                plProgress.setVisibility(View.VISIBLE);
+                executor.execute(() -> {
+                    try {
+                        String fileName = FileHelper.getFileName(requireContext(), uri);
+                        File cached = FileHelper.copyUriToCache(requireContext(), uri, fileName);
+                        final String report;
+                        if (fileName.toLowerCase(Locale.US).endsWith(".pak")) {
+                            report = Ue4PakAnalyzer.inspectPakFile(cached);
+                        } else {
+                            byte[] head = ShizukuDataManager.readFileHead(cached.getAbsolutePath(), 384 * 1024);
+                            report = Ue4PakAnalyzer.inspectLuaScript(fileName, head);
+                        }
+                        cached.delete();
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            showMonospacePopup("Inspect: " + fileName, report, fileName + "_report.txt");
+                        });
+                    } catch (Exception e) {
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            Toast.makeText(getContext(), "Inspect error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            });
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -173,6 +258,7 @@ public class ProLabFragment extends Fragment {
         plPanelPatcher = v.findViewById(R.id.plPanelPatcher);
         plPanelModMenu = v.findViewById(R.id.plPanelModMenu);
         plPanelRamLab = v.findViewById(R.id.plPanelRamLab);
+        plPanelDataPak = v.findViewById(R.id.plPanelDataPak);
         plLayoutOutput = v.findViewById(R.id.plLayoutOutput);
 
         plTvTarget = v.findViewById(R.id.plTvTarget);
@@ -183,6 +269,9 @@ public class ProLabFragment extends Fragment {
         plTvCalcResult = v.findViewById(R.id.plTvCalcResult);
         plTvSuccessInfo = v.findViewById(R.id.plTvSuccessInfo);
         plTvConsole = v.findViewById(R.id.plTvConsole);
+        plTvShizukuStatus = v.findViewById(R.id.plTvShizukuStatus);
+        plTvDataPreview = v.findViewById(R.id.plTvDataPreview);
+        plEtDataPath = v.findViewById(R.id.plEtDataPath);
         plProgress = v.findViewById(R.id.plProgress);
 
         plBtnPickLibDump = v.findViewById(R.id.plBtnPickLibDump);
@@ -212,6 +301,7 @@ public class ProLabFragment extends Fragment {
         plTabs.addTab(plTabs.newTab().setText("Patcher"));
         plTabs.addTab(plTabs.newTab().setText("Mod Menu"));
         plTabs.addTab(plTabs.newTab().setText("RAM Lab"));
+        plTabs.addTab(plTabs.newTab().setText("Data / Pak"));
 
         plTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
@@ -221,7 +311,9 @@ public class ProLabFragment extends Fragment {
                 plPanelPatcher.setVisibility(pos == 1 ? View.VISIBLE : View.GONE);
                 plPanelModMenu.setVisibility(pos == 2 ? View.VISIBLE : View.GONE);
                 plPanelRamLab.setVisibility(pos == 3 ? View.VISIBLE : View.GONE);
+                plPanelDataPak.setVisibility(pos == 4 ? View.VISIBLE : View.GONE);
                 refreshAllSummaries();
+                if (pos == 4) refreshShizukuStatusUi();
             }
             @Override public void onTabUnselected(TabLayout.Tab tab) {}
             @Override public void onTabReselected(TabLayout.Tab tab) {}
@@ -229,7 +321,6 @@ public class ProLabFragment extends Fragment {
 
         // Target Picker
         v.findViewById(R.id.plBtnPickApk).setOnClickListener(view -> apkPicker.launch(new String[]{"*/*"}));
-        plTvProtectionBanner.setOnClickListener(view -> openDeepProtectionReportDialog());
 
         // Tab 1: Dumper Listeners
         v.findViewById(R.id.plBtnScanLibs).setOnClickListener(view -> runNativeSoScan());
@@ -242,6 +333,9 @@ public class ProLabFragment extends Fragment {
         v.findViewById(R.id.plBtnXrefScan).setOnClickListener(view -> openArm64XrefPrompt());
         v.findViewById(R.id.plBtnAobScan).setOnClickListener(view -> openAobPatternPrompt());
         v.findViewById(R.id.plBtnExportCppHeader).setOnClickListener(view -> openExportDumpsMenu());
+        v.findViewById(R.id.plBtnSvcSyscallScan).setOnClickListener(view -> runArm64SyscallScanner());
+        v.findViewById(R.id.plBtnFullSecurityReport).setOnClickListener(view -> showFullSecurityAuditDialog());
+        plTvProtectionBanner.setOnClickListener(view -> showFullSecurityAuditDialog());
 
         // Tab 2: Patcher Listeners
         plBtnPickLibPatch.setOnClickListener(view -> openPickNativeLibDialog());
@@ -261,6 +355,7 @@ public class ProLabFragment extends Fragment {
         v.findViewById(R.id.plBtnHookPacks).setOnClickListener(view -> openHookPackManagerDialog());
         v.findViewById(R.id.plBtnSafePatchOnly).setOnClickListener(view -> openSafePatchPreviewFlow());
         v.findViewById(R.id.plBtnExportSo).setOnClickListener(view -> exportPatchedStandaloneSo());
+        v.findViewById(R.id.plBtnGenCppBypass).setOnClickListener(view -> openGenerateCppBypassDialog());
         v.findViewById(R.id.plBtnClassicPatcher).setOnClickListener(view -> {
             if (getActivity() instanceof MainActivity) {
                 ((MainActivity) getActivity()).openClassicPatcher();
@@ -277,6 +372,31 @@ public class ProLabFragment extends Fragment {
         // Tab 4: RAM Lab Listeners
         v.findViewById(R.id.plBtnInjectRamOnly).setOnClickListener(view -> buildRamScannerOnlyApk());
         v.findViewById(R.id.plBtnLaunchFloat).setOnClickListener(view -> launchGameWithFloatingOverlay());
+        // Tab 5: Data / Pak & Shizuku Listeners
+        v.findViewById(R.id.plBtnGrantShizuku).setOnClickListener(view -> handleGrantShizukuClick());
+        v.findViewById(R.id.plBtnShizukuInstall).setOnClickListener(view -> silentInstallBuiltApkViaShizuku());
+        v.findViewById(R.id.plBtnPathBgmiPaks).setOnClickListener(view -> {
+            plEtDataPath.setText("/sdcard/Android/data/com.pubg.imobile/files/UE4Game/ShadowTrackerExtra/ShadowTrackerExtra/Saved/Paks");
+            browseCurrentDataDir();
+        });
+        v.findViewById(R.id.plBtnPathBgmiFiles).setOnClickListener(view -> {
+            plEtDataPath.setText("/sdcard/Android/data/com.pubg.imobile/files");
+            browseCurrentDataDir();
+        });
+        v.findViewById(R.id.plBtnPathTargetData).setOnClickListener(view -> {
+            String pkg = SharedApkState.getCurrentPackageName();
+            if (pkg == null || pkg.isEmpty()) pkg = "com.pubg.imobile";
+            plEtDataPath.setText("/sdcard/Android/data/" + pkg + "/files");
+            browseCurrentDataDir();
+        });
+        v.findViewById(R.id.plBtnBrowseDataDir).setOnClickListener(view -> browseCurrentDataDir());
+        v.findViewById(R.id.plBtnInjectDataFile).setOnClickListener(view -> injectDataFilePicker.launch(new String[]{"*/*"}));
+        v.findViewById(R.id.plBtnInspectPakLua).setOnClickListener(view -> inspectPakLuaPicker.launch(new String[]{"*/*"}));
+        v.findViewById(R.id.plBtnRestoreBackup).setOnClickListener(view -> openRestoreBackupDialog());
+        try {
+            Shizuku.addRequestPermissionResultListener(shizukuPermListener);
+            if (ShizukuDataManager.hasShizukuPermission()) ShizukuDataManager.ensureServiceBound(requireContext());
+        } catch (Throwable ignored) {}
         v.findViewById(R.id.plBtnCalcOffset).setOnClickListener(view -> calculateRuntimeOffset());
         v.findViewById(R.id.plBtnSendCalcToPatcher).setOnClickListener(view -> {
             if (lastCalculatedOffset < 0) calculateRuntimeOffset();
@@ -678,7 +798,7 @@ public class ProLabFragment extends Fragment {
                         fileName = lastDumpLibShort.replace(".so", "") + "_offsets.h";
                     } else {
                         StringBuilder sb = new StringBuilder();
-                        sb.append("=== Detor APK Tool v7.2 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
+                        sb.append("=== Detor APK Tool v8.0 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
                         for (Map.Entry<String, List<ElfArm64Patcher.CategorizedOffsetHit>> e : lastCategorizedDump.entrySet()) {
                             sb.append("## ").append(e.getKey()).append(" (").append(e.getValue().size()).append(")\n");
                             for (ElfArm64Patcher.CategorizedOffsetHit h : e.getValue()) {
@@ -1445,7 +1565,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[SafePatcher v7.2] Patching ONLY queued .so offsets...");
+        plTvConsole.setText("[SafePatcher v8.0] Patching ONLY queued .so offsets...");
 
         executor.execute(() -> {
             try {
@@ -1613,7 +1733,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[ModMenu Studio v7.2] Building Floating Mod Menu (" + menuTitle + ")...");
+        plTvConsole.setText("[ModMenu Studio v8.0] Building Floating Mod Menu (" + menuTitle + ")...");
 
         executor.execute(() -> {
             try {
@@ -1691,7 +1811,7 @@ public class ProLabFragment extends Fragment {
         boolean quickClone = plCbRamClone != null && plCbRamClone.isChecked();
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[RAM Lab v7.2] Injecting No-Root libdetormem.so RAM Scanner...");
+        plTvConsole.setText("[RAM Lab v8.0] Injecting No-Root libdetormem.so RAM Scanner...");
 
         executor.execute(() -> {
             try {
@@ -1816,40 +1936,389 @@ public class ProLabFragment extends Fragment {
         return bos.toByteArray();
     }
 
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        executor.shutdownNow();
-    }
 
-    private void openDeepProtectionReportDialog() {
+    // ==================== v8.0 ULTRA: SVC #0 RAW SYSCALL SCANNER & FULL SECURITY AUDIT ====================
+
+    private void showFullSecurityAuditDialog() {
         GameProtectionAnalyzer.AnalysisReport rep = SharedApkState.getLastProtectionReport();
         if (rep == null) {
-            Toast.makeText(getContext(), "Pehle koi APK select karein taaki Deep Protection scan chale", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), "Pehle koi APK ya installed game select karein", Toast.LENGTH_SHORT).show();
             return;
         }
+        String baseName = SharedApkState.getCurrentApkName() != null ? SharedApkState.getCurrentApkName() : "app";
+        showMonospacePopup("Full Anti-Cheat & Packer Audit", rep.fullReportText(), baseName + "_security_audit.txt");
+    }
+
+    private void runArm64SyscallScanner() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[SVC #0] Scanning ARM64 .text for raw Linux syscalls (openat/ptrace/kill/mprotect)...");
+        executor.execute(() -> {
+            try {
+                ElfArm64Patcher.NativeScanResult scan = SharedApkState.getLastNativeScan();
+                if (scan == null) {
+                    scan = ElfArm64Patcher.scanNativeAndAssets(requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                    SharedApkState.setLastNativeScan(scan);
+                }
+                String lib = SharedApkState.getSelectedNativeLibPath();
+                if (lib == null && !scan.arm64Libs.isEmpty()) {
+                    lib = scan.arm64Libs.get(0);
+                    SharedApkState.setSelectedNativeLibPath(lib);
+                }
+                if (lib == null) throw new Exception("No ARM64 .so library found");
+                final String libPath = lib;
+                byte[] so = ElfArm64Patcher.readEntryFromBundle(requireContext(), target, SharedApkState.getCurrentSplitFiles(), libPath);
+                List<ElfArm64Patcher.SyscallHit> hits = ElfArm64Patcher.scanArm64Syscalls(libPath, so, 300);
+                String shortLib = libPath.contains("/") ? libPath.substring(libPath.lastIndexOf('/') + 1) : libPath;
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[SVC #0] " + shortLib + " -> Found " + hits.size() + " raw SVC #0 instruction(s).");
+                    if (hits.isEmpty()) {
+                        Toast.makeText(getContext(), "No raw SVC #0 syscalls found in " + shortLib, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] rows = new String[hits.size()];
+                    for (int i = 0; i < hits.size(); i++) rows[i] = hits.get(i).displayLine();
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Raw SVC #0 Syscalls: " + shortLib + " (" + hits.size() + ")")
+                            .setItems(rows, (d, idx) -> {
+                                ElfArm64Patcher.SyscallHit h = hits.get(idx);
+                                openPickXrefOrFuncOffset(h.libPath, h.svcOffset, h.funcStartOffset,
+                                        "SVC_" + h.syscallName.split(" ")[0]);
+                            })
+                            .setNeutralButton("Export Report", (d, w) -> {
+                                StringBuilder sb = new StringBuilder();
+                                sb.append("=== ARM64 Raw SVC #0 Syscalls: ").append(shortLib).append(" ===\n\n");
+                                for (ElfArm64Patcher.SyscallHit h : hits) sb.append(h.displayLine()).append("\n");
+                                exportTextAsync(sb.toString(), shortLib + "_syscalls.txt", "Dumps");
+                            })
+                            .setNegativeButton("Close", null)
+                            .show();
+                });
+            } catch (OutOfMemoryError oom) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Library too large for RAM", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "SVC scan error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    // ==================== v8.0 ULTRA: C++ NDK BYPASS / DOBBY HOOK GENERATOR ====================
+
+    private void openGenerateCppBypassDialog() {
+        List<ElfArm64Patcher.NativePatchRule> q = SharedApkState.getNativePatchQueue();
+        String lib = SharedApkState.getSelectedNativeLibPath();
+        String shortLib = (lib != null && lib.contains("/")) ? lib.substring(lib.lastIndexOf('/') + 1)
+                : (lib != null ? lib : "libgame.so");
+        String author = SharedApkState.getModMenuAuthor();
+
+        String[] choices = {
+                "1. ARM64 mprotect Patcher C++ (detor_mprotect_bypass.cpp)",
+                "2. Dobby Inline Hook & Cloak C++ (detor_dobby_hooks.cpp)",
+                "3. Android NDK CMakeLists.txt",
+                "4. Save Full C++ NDK Bundle To Downloads"
+        };
+        new AlertDialog.Builder(requireContext())
+                .setTitle("C++ Bypass Code Generator (" + q.size() + " offset(s))")
+                .setItems(choices, (d, which) -> {
+                    if (which == 0) {
+                        String code = BypassCodeGenerator.generateMprotectPatcherCpp(shortLib, author, q);
+                        showMonospacePopup("detor_mprotect_bypass.cpp", code, "detor_mprotect_bypass.cpp");
+                    } else if (which == 1) {
+                        String code = BypassCodeGenerator.generateDobbyHooksCpp(shortLib, author, q);
+                        showMonospacePopup("detor_dobby_hooks.cpp", code, "detor_dobby_hooks.cpp");
+                    } else if (which == 2) {
+                        String cmake = BypassCodeGenerator.generateCMakeLists(shortLib.replace(".so", ""));
+                        showMonospacePopup("CMakeLists.txt", cmake, "CMakeLists.txt");
+                    } else {
+                        String mp = BypassCodeGenerator.generateMprotectPatcherCpp(shortLib, author, q);
+                        String db = BypassCodeGenerator.generateDobbyHooksCpp(shortLib, author, q);
+                        String cm = BypassCodeGenerator.generateCMakeLists(shortLib.replace(".so", ""));
+                        executor.execute(() -> {
+                            try {
+                                String s1 = FileHelper.saveTextToDownloads(requireContext(), mp, "detor_mprotect_bypass.cpp", "CppProjects");
+                                FileHelper.saveTextToDownloads(requireContext(), db, "detor_dobby_hooks.cpp", "CppProjects");
+                                FileHelper.saveTextToDownloads(requireContext(), cm, "CMakeLists.txt", "CppProjects");
+                                runOnUi(() -> {
+                                    appendConsole("[CppGen] Saved 3 NDK files in Downloads/DetorAPKTool/CppProjects/");
+                                    Toast.makeText(getContext(), "Saved C++ bundle: " + s1, Toast.LENGTH_LONG).show();
+                                });
+                            } catch (Exception e) {
+                                runOnUi(() -> Toast.makeText(getContext(), "Save error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                            }
+                        });
+                    }
+                })
+                .show();
+    }
+
+    // ==================== v8.0 ULTRA: TAB 5 SHIZUKU /ANDROID/DATA & .PAK/.LUA MANAGER ====================
+
+    private void refreshShizukuStatusUi() {
+        if (plTvShizukuStatus == null || getContext() == null) return;
+        if (ShizukuDataManager.hasShizukuPermission()) {
+            ShizukuDataManager.ensureServiceBound(requireContext());
+        }
+        String status = ShizukuDataManager.getStatusText(requireContext());
+        plTvShizukuStatus.setText(status);
+        int col = ShizukuDataManager.isServiceConnected() ? R.color.accent_emerald
+                : (ShizukuDataManager.isShizukuRunning() ? R.color.accent_cyan : R.color.accent_amber);
+        plTvShizukuStatus.setTextColor(ContextCompat.getColor(requireContext(), col));
+    }
+
+    private void handleGrantShizukuClick() {
+        if (!ShizukuDataManager.isShizukuRunning()) {
+            refreshShizukuStatusUi();
+            Toast.makeText(getContext(), "Shizuku service not running — Shizuku app khol kar Wireless Debugging start karein", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (ShizukuDataManager.hasShizukuPermission()) {
+            ShizukuDataManager.ensureServiceBound(requireContext());
+            refreshShizukuStatusUi();
+            Toast.makeText(getContext(), "Shizuku already granted & binding!", Toast.LENGTH_SHORT).show();
+        } else {
+            ShizukuDataManager.requestPermission();
+        }
+    }
+
+    private void silentInstallBuiltApkViaShizuku() {
+        if (lastBuiltApk == null || !lastBuiltApk.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK build karein (Mod Menu / Safe Patcher / RAM Lab)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!ShizukuDataManager.isServiceConnected()) {
+            handleGrantShizukuClick();
+            return;
+        }
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[Shizuku] Silent installing: " + lastBuiltApk.getName());
+        executor.execute(() -> {
+            String out = ShizukuDataManager.silentInstallApk(lastBuiltApk.getAbsolutePath());
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                appendConsole("[pm install] " + out);
+                Toast.makeText(getContext(), out.contains("Success") ? "Silent Install Success!" : out, Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void browseCurrentDataDir() {
+        String path = plEtDataPath != null ? plEtDataPath.getText().toString().trim() : "";
+        if (path.isEmpty()) return;
+        refreshShizukuStatusUi();
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                List<ShizukuDataManager.DirItem> items = ShizukuDataManager.listDirectory(requireContext(), path);
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    plTvDataPreview.setText("Path: " + path + "\nEntries: " + items.size() + " (Tap any item to inspect / backup / delete)");
+                    showDataDirectoryDialog(path, items);
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    plTvDataPreview.setText("Browse error: " + e.getMessage());
+                    appendConsole("[DataBrowse] " + e.getMessage());
+                    Toast.makeText(getContext(), e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void showDataDirectoryDialog(String curPath, List<ShizukuDataManager.DirItem> items) {
+        List<String> rows = new ArrayList<>();
+        rows.add(".. (Parent Folder)");
+        for (ShizukuDataManager.DirItem it : items) {
+            rows.add((it.isDir ? "[DIR] " : "[FILE] ") + it.name
+                    + (it.isDir ? "" : (" (" + FileHelper.formatSize(it.sizeBytes) + ")")));
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle(curPath)
+                .setItems(rows.toArray(new String[0]), (d, idx) -> {
+                    if (idx == 0) {
+                        File parent = new File(curPath).getParentFile();
+                        if (parent != null) {
+                            plEtDataPath.setText(parent.getAbsolutePath());
+                            browseCurrentDataDir();
+                        }
+                        return;
+                    }
+                    ShizukuDataManager.DirItem chosen = items.get(idx - 1);
+                    if (chosen.isDir) {
+                        plEtDataPath.setText(chosen.fullPath);
+                        browseCurrentDataDir();
+                    } else {
+                        openDataFileActionDialog(chosen);
+                    }
+                })
+                .setNeutralButton("Inject Here", (d, w) -> injectDataFilePicker.launch(new String[]{"*/*"}))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void openDataFileActionDialog(ShizukuDataManager.DirItem item) {
+        String lower = item.name.toLowerCase(Locale.US);
+        boolean isPakOrLua = lower.endsWith(".pak") || lower.endsWith(".lua") || lower.endsWith(".ini") || lower.endsWith(".json");
+        List<String> acts = new ArrayList<>();
+        if (isPakOrLua) acts.add("Inspect File (.pak / .lua Decoder)");
+        acts.add("1-Tap Backup To Downloads");
+        acts.add("Delete File (via Shizuku)");
+        acts.add("Copy Full Path");
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle(item.name + " (" + FileHelper.formatSize(item.sizeBytes) + ")")
+                .setItems(acts.toArray(new String[0]), (d, w) -> {
+                    String a = acts.get(w);
+                    if (a.startsWith("Inspect")) {
+                        inspectDataDirItem(item);
+                    } else if (a.startsWith("1-Tap Backup")) {
+                        plProgress.setVisibility(View.VISIBLE);
+                        executor.execute(() -> {
+                            try {
+                                String bak = ShizukuDataManager.backupFile(item.fullPath);
+                                runOnUi(() -> {
+                                    plProgress.setVisibility(View.GONE);
+                                    appendConsole("[Backup OK] " + bak);
+                                    Toast.makeText(getContext(), "Backed up: " + bak, Toast.LENGTH_LONG).show();
+                                });
+                            } catch (Exception e) {
+                                runOnUi(() -> {
+                                    plProgress.setVisibility(View.GONE);
+                                    Toast.makeText(getContext(), "Backup failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                                });
+                            }
+                        });
+                    } else if (a.startsWith("Delete")) {
+                        boolean ok = ShizukuDataManager.deletePath(item.fullPath);
+                        Toast.makeText(getContext(), ok ? ("Deleted: " + item.name) : "Delete failed", Toast.LENGTH_SHORT).show();
+                        if (ok) browseCurrentDataDir();
+                    } else {
+                        try {
+                            ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DetorPath", item.fullPath));
+                            Toast.makeText(getContext(), "Copied path!", Toast.LENGTH_SHORT).show();
+                        } catch (Throwable ignored) {}
+                    }
+                })
+                .show();
+    }
+
+    private void inspectDataDirItem(ShizukuDataManager.DirItem item) {
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                final String report;
+                if (item.name.toLowerCase(Locale.US).endsWith(".pak")) {
+                    File tmp = new File(requireContext().getCacheDir(), "inspect_" + item.name);
+                    if (!ShizukuDataManager.copyFile(item.fullPath, tmp.getAbsolutePath())) {
+                        throw new Exception("Could not copy .pak for inspection (check Shizuku)");
+                    }
+                    report = Ue4PakAnalyzer.inspectPakFile(tmp);
+                    tmp.delete();
+                } else {
+                    byte[] bytes = ShizukuDataManager.readFileHead(item.fullPath, 384 * 1024);
+                    if (bytes == null) throw new Exception("Could not read file (grant Shizuku first)");
+                    report = Ue4PakAnalyzer.inspectLuaScript(item.name, bytes);
+                }
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    showMonospacePopup("Inspect: " + item.name, report, item.name + "_inspect.txt");
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Inspect error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void openRestoreBackupDialog() {
+        File bakDir = ShizukuDataManager.getBackupRootDir();
+        File[] files = bakDir.listFiles();
+        if (files == null || files.length == 0) {
+            Toast.makeText(getContext(), "No backups saved yet in Downloads/DetorAPKTool/DataBackups/", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[files.length];
+        for (int i = 0; i < files.length; i++) {
+            names[i] = files[i].getName() + " (" + FileHelper.formatSize(files[i].length()) + ")";
+        }
+        String targetDir = plEtDataPath != null ? plEtDataPath.getText().toString().trim() : "";
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Restore Backup -> Current Folder")
+                .setItems(names, (d, idx) -> {
+                    File src = files[idx];
+                    String origName = src.getName().replaceFirst("^\\d+_", "");
+                    String dstPath = (targetDir.endsWith("/") ? targetDir : (targetDir + "/")) + origName;
+                    plProgress.setVisibility(View.VISIBLE);
+                    executor.execute(() -> {
+                        boolean ok = ShizukuDataManager.copyFile(src.getAbsolutePath(), dstPath);
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            Toast.makeText(getContext(), ok ? ("Restored -> " + origName) : "Restore failed (check Shizuku)", Toast.LENGTH_LONG).show();
+                            if (ok) appendConsole("[Restore OK] -> " + dstPath);
+                        });
+                    });
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void showMonospacePopup(String title, String content, String saveFileName) {
         ScrollView sv = new ScrollView(requireContext());
         TextView tv = new TextView(requireContext());
         tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextSize(10.5f);
         tv.setPadding(36, 20, 36, 16);
         tv.setTextIsSelectable(true);
-        tv.setText(rep.detailedReport());
+        tv.setText(content);
         sv.addView(tv);
+
         new AlertDialog.Builder(requireContext())
-                .setTitle("Anti-Cheat & Protection Analyzer (" + rep.riskLevel + ")")
+                .setTitle(title)
                 .setView(sv)
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Copy Report", (d, w) -> {
+                .setPositiveButton("Copy", (d, w) -> {
                     try {
                         ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("DetorProtectionReport", rep.detailedReport()));
-                            Toast.makeText(getContext(), "Copied protection report!", Toast.LENGTH_SHORT).show();
-                        }
+                        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DetorCode", content));
+                        Toast.makeText(getContext(), "Copied to clipboard!", Toast.LENGTH_SHORT).show();
                     } catch (Throwable ignored) {}
                 })
+                .setNeutralButton("Save", (d, w) -> exportTextAsync(content, saveFileName, "Dumps"))
+                .setNegativeButton("Close", null)
                 .show();
     }
 
+    private void exportTextAsync(String content, String fileName, String folder) {
+        executor.execute(() -> {
+            try {
+                String saved = FileHelper.saveTextToDownloads(requireContext(), content, fileName, folder);
+                runOnUi(() -> {
+                    appendConsole("[Saved] " + saved);
+                    Toast.makeText(getContext(), "Saved: " + saved, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> Toast.makeText(getContext(), "Save error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        try { Shizuku.removeRequestPermissionResultListener(shizukuPermListener); } catch (Throwable ignored) {}
+        executor.shutdownNow();
+    }
 }

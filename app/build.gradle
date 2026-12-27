@@ -11,7 +11,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode 22
-        versionName "7.2.0"
+        versionName "8.0.0"
     }
 
     signingConfigs {
@@ -41,6 +41,10 @@ android {
         debug {
             minifyEnabled false
         }
+    }
+
+    buildFeatures {
+        aidl true
     }
 
     compileOptions {
@@ -77,4 +81,8 @@ dependencies {
 
     // Official Android APK Signer v1 / v2 / v3
     implementation 'com.android.tools.build:apksig:8.2.2'
+
+    // Shizuku API & Provider for Non-Root /Android/data, Paks & Silent Install
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
 }
