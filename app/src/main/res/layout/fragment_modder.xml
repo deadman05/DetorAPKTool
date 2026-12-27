@@ -1783,7 +1783,7 @@
                 android:padding="12dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[DetorModder v8.0 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
+                android:text="[DetorModder v8.1 Ultra] Ready. Toggle 1-Click buttons and tap Build!"
                 android:textColor="#A7F3D0"
                 android:textSize="11sp"
                 android:textIsSelectable="true" />

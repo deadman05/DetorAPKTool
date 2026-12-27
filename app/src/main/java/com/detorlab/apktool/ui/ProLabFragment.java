@@ -36,7 +36,12 @@ import com.detorlab.apktool.SharedApkState;
 import com.detorlab.apktool.engine.ApkRepackerSigner;
 import com.detorlab.apktool.engine.BypassCodeGenerator;
 import com.detorlab.apktool.engine.ShizukuDataManager;
+import com.detorlab.apktool.engine.LuaStudioEngine;
 import com.detorlab.apktool.engine.Ue4PakAnalyzer;
+import com.detorlab.apktool.engine.Ue4PakEngine;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import android.content.pm.PackageManager;
 import rikka.shizuku.Shizuku;
 import com.detorlab.apktool.engine.CustomHookStore;
@@ -65,7 +70,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Detor APK Tool v8.0 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
+ * Detor APK Tool v8.1 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
  * 4 Clean Separate Sections:
  *   0: Dumper   (Engine/Anti-Cheat Guard, .so Libs, Auto-Hooks, Categorized Dumper, Unity Metadata, dump.cs, XREF, AOB, .h/.txt Export)
  *   1: Patcher  (ARM64 ASM Builder, Disasm, Batch Offset Importer, Safe Orig-Bytes Guard, Safe Patch Offsets Only, Export .so)
@@ -77,17 +82,17 @@ public class ProLabFragment extends Fragment {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private TabLayout plTabs;
-    private LinearLayout plPanelDumper, plPanelPatcher, plPanelModMenu, plPanelRamLab, plPanelDataPak, plLayoutOutput;
+    private LinearLayout plPanelDumper, plPanelPatcher, plPanelModMenu, plPanelRamLab, plPanelDataPak, plPanelPakLab, plPanelLuaLab, plLayoutOutput;
     private TextView plTvTarget, plTvProtectionBanner, plTvDumperStats, plTvQueueSummary,
             plTvMenuSwitchesPreview, plTvCalcResult, plTvSuccessInfo, plTvConsole,
-            plTvShizukuStatus, plTvDataPreview;
+            plTvShizukuStatus, plTvDataPreview, plTvPakInfo, plTvPakQueueSummary, plTvLuaStats;
     private ProgressBar plProgress;
     private MaterialButton plBtnPickLibDump, plBtnPickLibPatch, plBtnPickSymbol, plBtnArm64Preset,
-            plBtnMenuTheme, plBtnUninstallOrig;
+            plBtnMenuTheme, plBtnUninstallOrig, plBtnBrowsePakEntries, plBtnPakVerToggle;
     private EditText plEtOffset, plEtPatchLabel, plEtPatchHex, plEtMenuTitle, plEtMenuAuthor,
-            plEtCalcBase, plEtCalcAddr, plEtDataPath;
+            plEtCalcBase, plEtCalcAddr, plEtDataPath, plEtPakMount, plEtPakOutName, plEtLuaEditor;
     private CheckBox plCbOrigGuard, plCbAntiDebugBypass, plCbPatchClone,
-            plCbMenuIncludeRam, plCbMenuNoAds, plCbMenuClone, plCbRamClone;
+            plCbMenuIncludeRam, plCbMenuNoAds, plCbMenuClone, plCbRamClone, plCbPakZlib;
 
     private String selectedPresetKey = ElfArm64Patcher.PRESET_RET_TRUE;
     private List<Il2cppDumpParser.DumpMethod> loadedDumpMethods = new ArrayList<>();
@@ -95,6 +100,15 @@ public class ProLabFragment extends Fragment {
     private String lastDumpLibShort = "libgame.so";
     private long lastCalculatedOffset = -1L;
     private File lastBuiltApk = null;
+    // v8.1 Pak Lab & Lua Lab state
+    private Ue4PakEngine.PakArchive currentPakArchive = null;
+    private final Map<String, byte[]> pakFileOverrides = new LinkedHashMap<>();
+    private final Set<String> pakDeletedPaths = new LinkedHashSet<>();
+    private int selectedPakOutVersion = 4;
+    private File lastBuiltPakFile = null;
+    private String pendingPakAddTargetPath = null;
+    private String currentLuaFileName = "script.lua";
+    private String currentFullLuaSource = "";
 
     private static final String[] THEME_NAMES = {"Emerald", "Cyan", "Purple", "Amber", "Crimson"};
     private static final String[] THEME_HEXES = {"#10B981", "#06B6D4", "#A855F7", "#F59E0B", "#EF4444"};
@@ -248,6 +262,99 @@ public class ProLabFragment extends Fragment {
                 });
             });
 
+    private final ActivityResultLauncher<String[]> openPakLabPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null) return;
+                plProgress.setVisibility(View.VISIBLE);
+                executor.execute(() -> {
+                    try {
+                        String fileName = FileHelper.getFileName(requireContext(), uri);
+                        File cached = FileHelper.copyUriToCache(requireContext(), uri, fileName);
+                        Ue4PakEngine.PakArchive arc = Ue4PakEngine.openArchive(cached);
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            currentPakArchive = arc;
+                            pakFileOverrides.clear();
+                            pakDeletedPaths.clear();
+                            if (plEtPakMount != null) plEtPakMount.setText(arc.mountPoint);
+                            if (plEtPakOutName != null) plEtPakOutName.setText(fileName.replace(".pak", "_mod.pak"));
+                            selectedPakOutVersion = (arc.version >= 8) ? 8 : 4;
+                            refreshPakLabUi();
+                            appendConsole("[PakLab] Opened " + arc.summaryLine());
+                            if (!arc.warningNote.isEmpty()) {
+                                appendConsole("[PakLab NOTE] " + arc.warningNote);
+                            }
+                        });
+                    } catch (Exception e) {
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            appendConsole("[PakLab ERROR] " + e.getMessage());
+                            Toast.makeText(getContext(), "Open .pak error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            });
+
+    private final ActivityResultLauncher<String[]> pickPakEntryFilePicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null || pendingPakAddTargetPath == null) return;
+                final String targetPath = pendingPakAddTargetPath;
+                executor.execute(() -> {
+                    try {
+                        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                        try (InputStream is = requireContext().getContentResolver().openInputStream(uri)) {
+                            if (is == null) throw new java.io.IOException("Cannot open file");
+                            byte[] buf = new byte[32768];
+                            int len;
+                            while ((len = is.read(buf)) > 0) bos.write(buf, 0, len);
+                        }
+                        byte[] bytes = bos.toByteArray();
+                        pakDeletedPaths.remove(targetPath);
+                        pakFileOverrides.put(targetPath, bytes);
+                        runOnUi(() -> {
+                            refreshPakLabUi();
+                            appendConsole("[PakLab+] Queued file -> " + targetPath + " (" + FileHelper.formatSize(bytes.length) + ")");
+                            Toast.makeText(getContext(), "Added to .pak queue: " + targetPath, Toast.LENGTH_SHORT).show();
+                        });
+                    } catch (Exception e) {
+                        runOnUi(() -> Toast.makeText(getContext(), "Read error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                });
+            });
+
+    private final ActivityResultLauncher<String[]> openLuaLabPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null || getContext() == null) return;
+                plProgress.setVisibility(View.VISIBLE);
+                executor.execute(() -> {
+                    try {
+                        String fileName = FileHelper.getFileName(requireContext(), uri);
+                        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                        try (InputStream is = requireContext().getContentResolver().openInputStream(uri)) {
+                            if (is == null) throw new java.io.IOException("Cannot open Lua file");
+                            byte[] buf = new byte[32768];
+                            int len;
+                            int cap = 1536 * 1024; // 1.5 MB cap to keep Android EditText smooth
+                            int total = 0;
+                            while (total < cap && (len = is.read(buf, 0, Math.min(buf.length, cap - total))) > 0) {
+                                bos.write(buf, 0, len);
+                                total += len;
+                            }
+                        }
+                        final String rawText = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            loadLuaIntoEditor(fileName, rawText);
+                        });
+                    } catch (Exception e) {
+                        runOnUi(() -> {
+                            plProgress.setVisibility(View.GONE);
+                            Toast.makeText(getContext(), "Open .lua error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            });
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -259,6 +366,8 @@ public class ProLabFragment extends Fragment {
         plPanelModMenu = v.findViewById(R.id.plPanelModMenu);
         plPanelRamLab = v.findViewById(R.id.plPanelRamLab);
         plPanelDataPak = v.findViewById(R.id.plPanelDataPak);
+        plPanelPakLab = v.findViewById(R.id.plPanelPakLab);
+        plPanelLuaLab = v.findViewById(R.id.plPanelLuaLab);
         plLayoutOutput = v.findViewById(R.id.plLayoutOutput);
 
         plTvTarget = v.findViewById(R.id.plTvTarget);
@@ -272,6 +381,15 @@ public class ProLabFragment extends Fragment {
         plTvShizukuStatus = v.findViewById(R.id.plTvShizukuStatus);
         plTvDataPreview = v.findViewById(R.id.plTvDataPreview);
         plEtDataPath = v.findViewById(R.id.plEtDataPath);
+        plTvPakInfo = v.findViewById(R.id.plTvPakInfo);
+        plTvPakQueueSummary = v.findViewById(R.id.plTvPakQueueSummary);
+        plBtnBrowsePakEntries = v.findViewById(R.id.plBtnBrowsePakEntries);
+        plBtnPakVerToggle = v.findViewById(R.id.plBtnPakVerToggle);
+        plEtPakMount = v.findViewById(R.id.plEtPakMount);
+        plEtPakOutName = v.findViewById(R.id.plEtPakOutName);
+        plCbPakZlib = v.findViewById(R.id.plCbPakZlib);
+        plTvLuaStats = v.findViewById(R.id.plTvLuaStats);
+        plEtLuaEditor = v.findViewById(R.id.plEtLuaEditor);
         plProgress = v.findViewById(R.id.plProgress);
 
         plBtnPickLibDump = v.findViewById(R.id.plBtnPickLibDump);
@@ -301,7 +419,9 @@ public class ProLabFragment extends Fragment {
         plTabs.addTab(plTabs.newTab().setText("Patcher"));
         plTabs.addTab(plTabs.newTab().setText("Mod Menu"));
         plTabs.addTab(plTabs.newTab().setText("RAM Lab"));
-        plTabs.addTab(plTabs.newTab().setText("Data / Pak"));
+        plTabs.addTab(plTabs.newTab().setText("Shizuku"));
+        plTabs.addTab(plTabs.newTab().setText("Pak Lab"));
+        plTabs.addTab(plTabs.newTab().setText("Lua Lab"));
 
         plTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
@@ -312,8 +432,11 @@ public class ProLabFragment extends Fragment {
                 plPanelModMenu.setVisibility(pos == 2 ? View.VISIBLE : View.GONE);
                 plPanelRamLab.setVisibility(pos == 3 ? View.VISIBLE : View.GONE);
                 plPanelDataPak.setVisibility(pos == 4 ? View.VISIBLE : View.GONE);
+                plPanelPakLab.setVisibility(pos == 5 ? View.VISIBLE : View.GONE);
+                plPanelLuaLab.setVisibility(pos == 6 ? View.VISIBLE : View.GONE);
                 refreshAllSummaries();
                 if (pos == 4) refreshShizukuStatusUi();
+                if (pos == 5) refreshPakLabUi();
             }
             @Override public void onTabUnselected(TabLayout.Tab tab) {}
             @Override public void onTabReselected(TabLayout.Tab tab) {}
@@ -393,6 +516,47 @@ public class ProLabFragment extends Fragment {
         v.findViewById(R.id.plBtnInjectDataFile).setOnClickListener(view -> injectDataFilePicker.launch(new String[]{"*/*"}));
         v.findViewById(R.id.plBtnInspectPakLua).setOnClickListener(view -> inspectPakLuaPicker.launch(new String[]{"*/*"}));
         v.findViewById(R.id.plBtnRestoreBackup).setOnClickListener(view -> openRestoreBackupDialog());
+
+        // Tab 6: Pak Lab Listeners
+        v.findViewById(R.id.plBtnOpenPak).setOnClickListener(view -> openPakLabPicker.launch(new String[]{"*/*"}));
+        v.findViewById(R.id.plBtnNewPak).setOnClickListener(view -> startNewPatchPak());
+        plBtnBrowsePakEntries.setOnClickListener(view -> openPakEntriesBrowserDialog());
+        v.findViewById(R.id.plBtnUnpackAllPak).setOnClickListener(view -> unpackAllPakEntriesToDownloads());
+        v.findViewById(R.id.plBtnAddPakFile).setOnClickListener(view -> openAddOrEditPakEntryDialog());
+        v.findViewById(R.id.plBtnPakDeepInspect).setOnClickListener(view -> showCurrentPakHeaderReport());
+        plBtnPakVerToggle.setOnClickListener(view -> {
+            selectedPakOutVersion = (selectedPakOutVersion == 4) ? 8 : 4;
+            refreshPakLabUi();
+        });
+        v.findViewById(R.id.plBtnRepackPak).setOnClickListener(view -> buildOrRepackPakAction());
+        v.findViewById(R.id.plBtnPushPakShizuku).setOnClickListener(view -> pushBuiltPakViaShizuku());
+
+        // Tab 7: Lua Lab Listeners
+        v.findViewById(R.id.plBtnOpenLuaFile).setOnClickListener(view -> openLuaLabPicker.launch(new String[]{"*/*"}));
+        v.findViewById(R.id.plBtnLuaTemplate).setOnClickListener(view -> loadUe4LuaTemplate());
+        v.findViewById(R.id.plBtnLuaClear).setOnClickListener(view -> {
+            currentFullLuaSource = "";
+            currentLuaFileName = "script.lua";
+            plEtLuaEditor.setText("");
+            plTvLuaStats.setText("Editor cleared. Open any .lua file or paste obfuscated code.");
+        });
+        v.findViewById(R.id.plBtnLuaDeobf).setOnClickListener(view -> runLuaDeobfuscate());
+        v.findViewById(R.id.plBtnLuaBeautify).setOnClickListener(view -> runLuaBeautify());
+        v.findViewById(R.id.plBtnLuaMinify).setOnClickListener(view -> runLuaMinify());
+        v.findViewById(R.id.plBtnLuaAnalyze).setOnClickListener(view -> runLuaDeepAnalyze());
+        v.findViewById(R.id.plBtnLuaFindReplace).setOnClickListener(view -> openLuaFindReplaceDialog());
+        v.findViewById(R.id.plBtnLuaCopy).setOnClickListener(view -> {
+            String txt = getActiveLuaText();
+            if (txt.isEmpty()) return;
+            try {
+                ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DetorLua", txt));
+                Toast.makeText(getContext(), "Copied Lua (" + txt.length() + " chars)", Toast.LENGTH_SHORT).show();
+            } catch (Throwable ignored) {}
+        });
+        v.findViewById(R.id.plBtnLuaSave).setOnClickListener(view -> saveLuaToDownloads());
+        v.findViewById(R.id.plBtnLuaSendToPak).setOnClickListener(view -> sendCurrentLuaToPakLab());
+        v.findViewById(R.id.plBtnLuaPushShizuku).setOnClickListener(view -> pushCurrentLuaViaShizuku());
         try {
             Shizuku.addRequestPermissionResultListener(shizukuPermListener);
             if (ShizukuDataManager.hasShizukuPermission()) ShizukuDataManager.ensureServiceBound(requireContext());
@@ -798,7 +962,7 @@ public class ProLabFragment extends Fragment {
                         fileName = lastDumpLibShort.replace(".so", "") + "_offsets.h";
                     } else {
                         StringBuilder sb = new StringBuilder();
-                        sb.append("=== Detor APK Tool v8.0 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
+                        sb.append("=== Detor APK Tool v8.1 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
                         for (Map.Entry<String, List<ElfArm64Patcher.CategorizedOffsetHit>> e : lastCategorizedDump.entrySet()) {
                             sb.append("## ").append(e.getKey()).append(" (").append(e.getValue().size()).append(")\n");
                             for (ElfArm64Patcher.CategorizedOffsetHit h : e.getValue()) {
@@ -1565,7 +1729,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[SafePatcher v8.0] Patching ONLY queued .so offsets...");
+        plTvConsole.setText("[SafePatcher v8.1] Patching ONLY queued .so offsets...");
 
         executor.execute(() -> {
             try {
@@ -1733,7 +1897,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[ModMenu Studio v8.0] Building Floating Mod Menu (" + menuTitle + ")...");
+        plTvConsole.setText("[ModMenu Studio v8.1] Building Floating Mod Menu (" + menuTitle + ")...");
 
         executor.execute(() -> {
             try {
@@ -1811,7 +1975,7 @@ public class ProLabFragment extends Fragment {
         boolean quickClone = plCbRamClone != null && plCbRamClone.isChecked();
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[RAM Lab v8.0] Injecting No-Root libdetormem.so RAM Scanner...");
+        plTvConsole.setText("[RAM Lab v8.1] Injecting No-Root libdetormem.so RAM Scanner...");
 
         executor.execute(() -> {
             try {
@@ -1937,7 +2101,7 @@ public class ProLabFragment extends Fragment {
     }
 
 
-    // ==================== v8.0 ULTRA: SVC #0 RAW SYSCALL SCANNER & FULL SECURITY AUDIT ====================
+    // ==================== v8.1 ULTRA: SVC #0 RAW SYSCALL SCANNER & FULL SECURITY AUDIT ====================
 
     private void showFullSecurityAuditDialog() {
         GameProtectionAnalyzer.AnalysisReport rep = SharedApkState.getLastProtectionReport();
@@ -2013,7 +2177,7 @@ public class ProLabFragment extends Fragment {
         });
     }
 
-    // ==================== v8.0 ULTRA: C++ NDK BYPASS / DOBBY HOOK GENERATOR ====================
+    // ==================== v8.1 ULTRA: C++ NDK BYPASS / DOBBY HOOK GENERATOR ====================
 
     private void openGenerateCppBypassDialog() {
         List<ElfArm64Patcher.NativePatchRule> q = SharedApkState.getNativePatchQueue();
@@ -2062,7 +2226,7 @@ public class ProLabFragment extends Fragment {
                 .show();
     }
 
-    // ==================== v8.0 ULTRA: TAB 5 SHIZUKU /ANDROID/DATA & .PAK/.LUA MANAGER ====================
+    // ==================== v8.1 ULTRA: TAB 5 SHIZUKU /ANDROID/DATA & .PAK/.LUA MANAGER ====================
 
     private void refreshShizukuStatusUi() {
         if (plTvShizukuStatus == null || getContext() == null) return;
@@ -2171,7 +2335,9 @@ public class ProLabFragment extends Fragment {
         String lower = item.name.toLowerCase(Locale.US);
         boolean isPakOrLua = lower.endsWith(".pak") || lower.endsWith(".lua") || lower.endsWith(".ini") || lower.endsWith(".json");
         List<String> acts = new ArrayList<>();
-        if (isPakOrLua) acts.add("Inspect File (.pak / .lua Decoder)");
+        if (lower.endsWith(".pak")) acts.add("Open In Pak Lab (Unpack / Edit / Repack)");
+        if (lower.endsWith(".lua")) acts.add("Open In Lua Lab (Deobfuscate / Beautify / Edit)");
+        if (isPakOrLua) acts.add("Quick Inspect Report");
         acts.add("1-Tap Backup To Downloads");
         acts.add("Delete File (via Shizuku)");
         acts.add("Copy Full Path");
@@ -2180,7 +2346,11 @@ public class ProLabFragment extends Fragment {
                 .setTitle(item.name + " (" + FileHelper.formatSize(item.sizeBytes) + ")")
                 .setItems(acts.toArray(new String[0]), (d, w) -> {
                     String a = acts.get(w);
-                    if (a.startsWith("Inspect")) {
+                    if (a.startsWith("Open In Pak Lab")) {
+                        openShizukuPakInPakLab(item);
+                    } else if (a.startsWith("Open In Lua Lab")) {
+                        openShizukuLuaInLuaLab(item);
+                    } else if (a.startsWith("Quick Inspect")) {
                         inspectDataDirItem(item);
                     } else if (a.startsWith("1-Tap Backup")) {
                         plProgress.setVisibility(View.VISIBLE);
@@ -2313,6 +2483,584 @@ public class ProLabFragment extends Fragment {
                 runOnUi(() -> Toast.makeText(getContext(), "Save error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
             }
         });
+    }
+
+
+    // ==================== v8.1 ULTRA: TAB 6 PAK LAB (UE4 .PAK UNPACKER & REPACKER) ====================
+
+    private void refreshPakLabUi() {
+        if (plTvPakInfo == null) return;
+        plBtnPakVerToggle.setText("Format: UE4 v" + selectedPakOutVersion);
+        int baseCount = (currentPakArchive != null) ? currentPakArchive.entries.size() : 0;
+        if (currentPakArchive != null) {
+            String note = currentPakArchive.warningNote.isEmpty() ? "" : ("\nNote: " + currentPakArchive.warningNote);
+            plTvPakInfo.setText(currentPakArchive.summaryLine() + note);
+        } else {
+            plTvPakInfo.setText("New Patch .pak Mode | Add files or send Lua script from Lua Lab -> Build .pak");
+        }
+        plBtnBrowsePakEntries.setText("Browse Entries (" + (baseCount + pakFileOverrides.size()) + ")");
+        StringBuilder qsb = new StringBuilder();
+        qsb.append("Queued Overrides/New: ").append(pakFileOverrides.size())
+                .append(" | Deletes: ").append(pakDeletedPaths.size());
+        int shown = 0;
+        for (Map.Entry<String, byte[]> ov : pakFileOverrides.entrySet()) {
+            qsb.append("\n  [+] ").append(ov.getKey()).append(" (").append(FileHelper.formatSize(ov.getValue().length)).append(")");
+            if (++shown >= 6) break;
+        }
+        plTvPakQueueSummary.setText(qsb.toString());
+    }
+
+    private void startNewPatchPak() {
+        currentPakArchive = null;
+        pakFileOverrides.clear();
+        pakDeletedPaths.clear();
+        plEtPakMount.setText("../../../");
+        plEtPakOutName.setText("detor_patch_P.pak");
+        refreshPakLabUi();
+        appendConsole("[PakLab] Started fresh Patch .pak workspace.");
+        Toast.makeText(getContext(), "New Patch .pak workspace ready! Tap '+ Add / Edit File' or send from Lua Lab.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void openShizukuPakInPakLab(ShizukuDataManager.DirItem item) {
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                File cached = new File(requireContext().getCacheDir(), "shizuku_" + item.name);
+                if (!ShizukuDataManager.copyFile(item.fullPath, cached.getAbsolutePath())) {
+                    throw new Exception("Could not copy .pak via Shizuku");
+                }
+                Ue4PakEngine.PakArchive arc = Ue4PakEngine.openArchive(cached);
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    currentPakArchive = arc;
+                    pakFileOverrides.clear();
+                    pakDeletedPaths.clear();
+                    plEtPakMount.setText(arc.mountPoint);
+                    plEtPakOutName.setText(item.name);
+                    selectedPakOutVersion = (arc.version >= 8) ? 8 : 4;
+                    switchProLabTab(5);
+                    refreshPakLabUi();
+                    appendConsole("[PakLab] Loaded from Shizuku: " + arc.summaryLine());
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Open .pak failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void openPakEntriesBrowserDialog() {
+        List<String> paths = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        List<Ue4PakEngine.PakEntry> refs = new ArrayList<>();
+
+        for (Map.Entry<String, byte[]> ov : pakFileOverrides.entrySet()) {
+            paths.add(ov.getKey());
+            labels.add("[QUEUED] " + ov.getKey() + " (" + FileHelper.formatSize(ov.getValue().length) + ")");
+            refs.add(null);
+        }
+        if (currentPakArchive != null) {
+            for (Ue4PakEngine.PakEntry e : currentPakArchive.entries) {
+                if (pakFileOverrides.containsKey(e.path)) continue;
+                String prefix = pakDeletedPaths.contains(e.path) ? "[DEL] " : "";
+                paths.add(e.path);
+                labels.add(prefix + e.displayLine());
+                refs.add(e);
+                if (paths.size() >= 400) break;
+            }
+        }
+        if (paths.isEmpty()) {
+            Toast.makeText(getContext(), "No entries yet — tap 'Open .pak' or '+ Add / Edit File'", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Pak Entries (" + paths.size() + ") — Tap To Edit / Extract")
+                .setItems(labels.toArray(new String[0]), (d, idx) -> openPakSingleEntryActions(paths.get(idx), refs.get(idx)))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void openPakSingleEntryActions(String entryPath, Ue4PakEngine.PakEntry entryRef) {
+        String lower = entryPath.toLowerCase(Locale.US);
+        boolean isText = lower.endsWith(".lua") || lower.endsWith(".ini") || lower.endsWith(".json")
+                || lower.endsWith(".txt") || lower.endsWith(".xml") || lower.endsWith(".cfg");
+        boolean isDeleted = pakDeletedPaths.contains(entryPath);
+
+        List<String> acts = new ArrayList<>();
+        if (lower.endsWith(".lua")) acts.add("Open In Lua Lab (Deobfuscate / Edit)");
+        if (isText) acts.add("Edit Text / Code Directly");
+        acts.add("Replace With File From Storage");
+        acts.add("Extract Entry To Downloads");
+        acts.add(isDeleted ? "Undo Delete" : "Delete From Repacked .pak");
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle(entryPath)
+                .setItems(acts.toArray(new String[0]), (d, w) -> {
+                    String a = acts.get(w);
+                    if (a.startsWith("Open In Lua Lab")) {
+                        extractPakEntryToLuaLab(entryPath, entryRef);
+                    } else if (a.startsWith("Edit Text")) {
+                        openPakTextEditor(entryPath, entryRef);
+                    } else if (a.startsWith("Replace With")) {
+                        pendingPakAddTargetPath = entryPath;
+                        pickPakEntryFilePicker.launch(new String[]{"*/*"});
+                    } else if (a.startsWith("Extract Entry")) {
+                        extractSinglePakEntry(entryPath, entryRef);
+                    } else if (a.startsWith("Delete From")) {
+                        pakFileOverrides.remove(entryPath);
+                        pakDeletedPaths.add(entryPath);
+                        refreshPakLabUi();
+                    } else {
+                        pakDeletedPaths.remove(entryPath);
+                        refreshPakLabUi();
+                    }
+                })
+                .show();
+    }
+
+    private void extractPakEntryToLuaLab(String entryPath, Ue4PakEngine.PakEntry entryRef) {
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                byte[] data = pakFileOverrides.get(entryPath);
+                if (data == null && currentPakArchive != null && entryRef != null) {
+                    data = Ue4PakEngine.extractEntryBytes(currentPakArchive, entryRef);
+                }
+                if (data == null) throw new Exception("Could not extract entry bytes");
+                final String text = new String(data, StandardCharsets.UTF_8);
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    loadLuaIntoEditor(entryPath, text);
+                    switchProLabTab(6);
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Extract error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void openPakTextEditor(String entryPath, Ue4PakEngine.PakEntry entryRef) {
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                byte[] data = pakFileOverrides.get(entryPath);
+                if (data == null && currentPakArchive != null && entryRef != null) {
+                    data = Ue4PakEngine.extractEntryBytes(currentPakArchive, entryRef);
+                }
+                final String initial = data != null ? new String(data, StandardCharsets.UTF_8) : "";
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    EditText et = new EditText(requireContext());
+                    et.setTypeface(Typeface.MONOSPACE);
+                    et.setTextSize(11f);
+                    et.setGravity(Gravity.TOP | Gravity.START);
+                    et.setMinLines(10);
+                    et.setMaxLines(18);
+                    et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                    et.setText(initial);
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Edit .pak Entry: " + entryPath)
+                            .setView(wrapInput(et))
+                            .setPositiveButton("Save To .pak Queue", (d, w) -> {
+                                pakDeletedPaths.remove(entryPath);
+                                pakFileOverrides.put(entryPath, et.getText().toString().getBytes(StandardCharsets.UTF_8));
+                                refreshPakLabUi();
+                                Toast.makeText(getContext(), "Saved to .pak queue!", Toast.LENGTH_SHORT).show();
+                            })
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Open error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void extractSinglePakEntry(String entryPath, Ue4PakEngine.PakEntry entryRef) {
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                byte[] data = pakFileOverrides.get(entryPath);
+                if (data == null && currentPakArchive != null && entryRef != null) {
+                    data = Ue4PakEngine.extractEntryBytes(currentPakArchive, entryRef);
+                }
+                if (data == null) throw new Exception("Entry unreadable");
+                String baseName = entryPath.contains("/") ? entryPath.substring(entryPath.lastIndexOf('/') + 1) : entryPath;
+                File tmp = new File(requireContext().getCacheDir(), "pak_ext_" + baseName);
+                try (FileOutputStream fos = new FileOutputStream(tmp)) { fos.write(data); }
+                String saved = FileHelper.saveToDownloads(requireContext(), tmp, baseName, "UnpackedPaks");
+                tmp.delete();
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[PakExtract] " + saved);
+                    Toast.makeText(getContext(), "Extracted: " + saved, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Extract failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void unpackAllPakEntriesToDownloads() {
+        if (currentPakArchive == null || currentPakArchive.entries.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle koi readable .pak file open karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[PakLab] Unpacking all entries to Downloads/DetorAPKTool/UnpackedPaks/...");
+        executor.execute(() -> {
+            try {
+                String folderName = currentPakArchive.sourceFile.getName().replace(".pak", "");
+                File dlRoot = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                File outDir = new File(dlRoot, "DetorAPKTool/UnpackedPaks/" + folderName);
+                int cnt = Ue4PakEngine.unpackAllToFolder(currentPakArchive, outDir);
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[PakLab] Unpacked " + cnt + " file(s) -> " + outDir.getAbsolutePath());
+                    Toast.makeText(getContext(), "Unpacked " + cnt + " file(s) to " + outDir.getAbsolutePath(), Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Unpack error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void openAddOrEditPakEntryDialog() {
+        EditText etPath = new EditText(requireContext());
+        etPath.setHint("Internal Pak Path (e.g. ShadowTrackerExtra/Content/Script/init.lua)");
+        etPath.setSingleLine(true);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Add New File Into .pak")
+                .setView(wrapInput(etPath))
+                .setPositiveButton("Write Text / Lua", (d, w) -> {
+                    String p = etPath.getText().toString().trim();
+                    if (p.isEmpty()) return;
+                    openPakTextEditor(p, null);
+                })
+                .setNeutralButton("Pick From Storage", (d, w) -> {
+                    String p = etPath.getText().toString().trim();
+                    if (p.isEmpty()) return;
+                    pendingPakAddTargetPath = p;
+                    pickPakEntryFilePicker.launch(new String[]{"*/*"});
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showCurrentPakHeaderReport() {
+        if (currentPakArchive == null || currentPakArchive.sourceFile == null) {
+            Toast.makeText(getContext(), "Pehle koi .pak open karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            String rep = Ue4PakAnalyzer.inspectPakFile(currentPakArchive.sourceFile);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                showMonospacePopup("UE4 .pak Report", rep, currentPakArchive.sourceFile.getName() + "_header.txt");
+            });
+        });
+    }
+
+    private void buildOrRepackPakAction() {
+        if (currentPakArchive == null && pakFileOverrides.isEmpty()) {
+            Toast.makeText(getContext(), "Pehle .pak open karein ya files add karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String mount = plEtPakMount.getText().toString().trim();
+        String outName = plEtPakOutName.getText().toString().trim();
+        if (outName.isEmpty()) outName = "detor_patch_P.pak";
+        if (!outName.toLowerCase(Locale.US).endsWith(".pak")) outName = outName + ".pak";
+        boolean useZlib = plCbPakZlib != null && plCbPakZlib.isChecked();
+        final String fOutName = outName;
+
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[PakLab] Building UE4 v" + selectedPakOutVersion + " .pak (" + (useZlib ? "Zlib" : "Raw") + ")...");
+        executor.execute(() -> {
+            try {
+                File tmpOut = new File(requireContext().getCacheDir(), fOutName);
+                int packed = Ue4PakEngine.buildOrRepackPak(
+                        currentPakArchive, pakFileOverrides, pakDeletedPaths,
+                        mount, selectedPakOutVersion, useZlib, tmpOut);
+                String saved = FileHelper.saveToDownloads(requireContext(), tmpOut, fOutName, "RepackedPaks");
+                lastBuiltPakFile = tmpOut;
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[PakLab DONE] Packed " + packed + " file(s) -> " + saved);
+                    plTvPakInfo.setText("Built: " + fOutName + " (" + FileHelper.formatSize(tmpOut.length())
+                            + ", " + packed + " entries)\nSaved: " + saved);
+                    Toast.makeText(getContext(), "Built .pak (" + packed + " files) -> " + saved, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[PakLab ERROR] " + e.getMessage());
+                    Toast.makeText(getContext(), "Repack failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void pushBuiltPakViaShizuku() {
+        if (lastBuiltPakFile == null || !lastBuiltPakFile.exists()) {
+            Toast.makeText(getContext(), "Pehle 'Build / Repack .pak' run karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String targetDir = plEtDataPath != null ? plEtDataPath.getText().toString().trim() : "";
+        if (targetDir.isEmpty()) {
+            targetDir = "/sdcard/Android/data/com.pubg.imobile/files/UE4Game/ShadowTrackerExtra/ShadowTrackerExtra/Saved/Paks";
+        }
+        final String dstPath = (targetDir.endsWith("/") ? targetDir : (targetDir + "/")) + lastBuiltPakFile.getName();
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            boolean ok = ShizukuDataManager.copyFile(lastBuiltPakFile.getAbsolutePath(), dstPath);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                appendConsole(ok ? ("[PakPush OK] -> " + dstPath) : "[PakPush FAIL] Grant Shizuku in Shizuku tab first!");
+                Toast.makeText(getContext(), ok ? ("Pushed -> " + dstPath) : "Push failed — Grant Shizuku first!", Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    // ==================== v8.1 ULTRA: TAB 7 LUA LAB (DEOBFUSCATOR, BEAUTIFIER & EDITOR) ====================
+
+    private void openShizukuLuaInLuaLab(ShizukuDataManager.DirItem item) {
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            try {
+                byte[] bytes = ShizukuDataManager.readFileHead(item.fullPath, 1024 * 1024);
+                if (bytes == null) throw new Exception("Cannot read Lua via Shizuku");
+                final String raw = new String(bytes, StandardCharsets.UTF_8);
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    loadLuaIntoEditor(item.name, raw);
+                    switchProLabTab(6);
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "Open Lua error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void loadLuaIntoEditor(String fileName, String rawText) {
+        currentLuaFileName = (fileName != null && !fileName.trim().isEmpty()) ? fileName.trim() : "script.lua";
+        currentFullLuaSource = rawText != null ? rawText : "";
+        if (currentFullLuaSource.length() > 120000) {
+            plEtLuaEditor.setText(currentFullLuaSource.substring(0, 120000));
+            plTvLuaStats.setText("Loaded: " + currentLuaFileName + " (" + FileHelper.formatSize(currentFullLuaSource.length())
+                    + " — showing first 120KB in editor; Deobf/Analyze/Save use full text!)");
+        } else {
+            plEtLuaEditor.setText(currentFullLuaSource);
+            plTvLuaStats.setText("Loaded: " + currentLuaFileName + " | "
+                    + FileHelper.formatSize(currentFullLuaSource.length())
+                    + " | " + currentFullLuaSource.split("\n").length + " lines");
+        }
+        appendConsole("[LuaLab] Loaded " + currentLuaFileName + " (" + FileHelper.formatSize(currentFullLuaSource.length()) + ")");
+    }
+
+    private String getActiveLuaText() {
+        String ed = plEtLuaEditor != null ? plEtLuaEditor.getText().toString() : "";
+        if (currentFullLuaSource.length() > 120000 && ed.length() <= 120000 && currentFullLuaSource.startsWith(ed)) {
+            return currentFullLuaSource;
+        }
+        currentFullLuaSource = ed;
+        return ed;
+    }
+
+    private void loadUe4LuaTemplate() {
+        String baseDir = plEtDataPath != null ? plEtDataPath.getText().toString().trim() : "";
+        String samplePath = "/sdcard/Android/data/com.pubg.imobile/files/detor/main.lua";
+        if (baseDir.contains("/Android/data/")) {
+            int filesIdx = baseDir.indexOf("/files");
+            if (filesIdx > 0) samplePath = baseDir.substring(0, filesIdx) + "/files/detor/main.lua";
+        }
+        String tpl = LuaStudioEngine.getUe4BootstrapTemplate(samplePath);
+        loadLuaIntoEditor("detor_loader.lua", tpl);
+        Toast.makeText(getContext(), "Loaded UE4 Lua Bootstrapper Template!", Toast.LENGTH_SHORT).show();
+    }
+
+    private void runLuaDeobfuscate() {
+        String src = getActiveLuaText();
+        if (src.trim().isEmpty()) {
+            Toast.makeText(getContext(), "Pehle koi .lua file open ya paste karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            LuaStudioEngine.DeobfResult res = LuaStudioEngine.deobfuscate(src);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                loadLuaIntoEditor(currentLuaFileName, res.output);
+                plTvLuaStats.setText(currentLuaFileName + "\n" + res.statsLine());
+                appendConsole("[LuaDeobf] " + res.statsLine());
+                Toast.makeText(getContext(), res.statsLine(), Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void runLuaBeautify() {
+        String src = getActiveLuaText();
+        if (src.trim().isEmpty()) return;
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            String pretty = LuaStudioEngine.beautify(src);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                loadLuaIntoEditor(currentLuaFileName, pretty);
+                appendConsole("[LuaBeautify] Formatted into " + pretty.split("\n").length + " indented lines.");
+                Toast.makeText(getContext(), "Lua beautified!", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private void runLuaMinify() {
+        String src = getActiveLuaText();
+        if (src.trim().isEmpty()) return;
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            String mini = LuaStudioEngine.minify(src);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                loadLuaIntoEditor(currentLuaFileName, mini);
+                appendConsole("[LuaMinify] Compacted to " + FileHelper.formatSize(mini.length()));
+                Toast.makeText(getContext(), "Lua minified!", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private void runLuaDeepAnalyze() {
+        String src = getActiveLuaText();
+        if (src.trim().isEmpty()) {
+            Toast.makeText(getContext(), "Pehle koi .lua script load karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            String report = LuaStudioEngine.analyzeFull(currentLuaFileName, src);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                showMonospacePopup("Lua Deep Analysis: " + currentLuaFileName, report, currentLuaFileName + "_analysis.txt");
+            });
+        });
+    }
+
+    private void openLuaFindReplaceDialog() {
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 20, 48, 8);
+        EditText etFind = new EditText(requireContext());
+        etFind.setHint("Find text"); etFind.setSingleLine(true);
+        EditText etRep = new EditText(requireContext());
+        etRep.setHint("Replace with"); etRep.setSingleLine(true);
+        box.addView(etFind); box.addView(etRep);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Lua Find & Replace All")
+                .setView(box)
+                .setPositiveButton("Replace All", (d, w) -> {
+                    String f = etFind.getText().toString();
+                    String r = etRep.getText().toString();
+                    if (f.isEmpty()) return;
+                    String src = getActiveLuaText();
+                    if (!src.contains(f)) { Toast.makeText(getContext(), "Not found: " + f, Toast.LENGTH_SHORT).show(); return; }
+                    loadLuaIntoEditor(currentLuaFileName, src.replace(f, r));
+                    Toast.makeText(getContext(), "Replaced all occurrences!", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void saveLuaToDownloads() {
+        String src = getActiveLuaText();
+        if (src.isEmpty()) return;
+        String outName = currentLuaFileName.endsWith(".lua") ? currentLuaFileName : (currentLuaFileName + ".lua");
+        if (outName.contains("/")) outName = outName.substring(outName.lastIndexOf('/') + 1);
+        exportTextAsync(src, outName, "LuaScripts");
+    }
+
+    private void sendCurrentLuaToPakLab() {
+        String src = getActiveLuaText();
+        if (src.trim().isEmpty()) {
+            Toast.makeText(getContext(), "Lua editor khali hai", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        EditText etPakPath = new EditText(requireContext());
+        etPakPath.setHint("Internal .pak path (e.g. ShadowTrackerExtra/Content/Script/init.lua)");
+        etPakPath.setText(currentLuaFileName.contains("/") ? currentLuaFileName
+                : ("ShadowTrackerExtra/Content/Script/" + currentLuaFileName));
+        etPakPath.setSingleLine(true);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Add Lua Script Into Pak Lab Queue")
+                .setView(wrapInput(etPakPath))
+                .setPositiveButton("Add -> Pak Lab", (d, w) -> {
+                    String p = etPakPath.getText().toString().trim();
+                    if (p.isEmpty()) return;
+                    pakDeletedPaths.remove(p);
+                    pakFileOverrides.put(p, src.getBytes(StandardCharsets.UTF_8));
+                    switchProLabTab(5);
+                    refreshPakLabUi();
+                    appendConsole("[Lua -> Pak] Queued " + p + " (" + FileHelper.formatSize(src.length()) + ")");
+                    Toast.makeText(getContext(), "Added to Pak Lab! Tap 'Build / Repack .pak'", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void pushCurrentLuaViaShizuku() {
+        String src = getActiveLuaText();
+        if (src.trim().isEmpty()) return;
+        String shortName = currentLuaFileName.contains("/")
+                ? currentLuaFileName.substring(currentLuaFileName.lastIndexOf('/') + 1) : currentLuaFileName;
+        String defDir = plEtDataPath != null ? plEtDataPath.getText().toString().trim() : "/sdcard/Android/data/com.pubg.imobile/files";
+        EditText etDst = new EditText(requireContext());
+        etDst.setText((defDir.endsWith("/") ? defDir : (defDir + "/")) + shortName);
+        etDst.setSingleLine(true);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Push .lua To /Android/data (Shizuku)")
+                .setView(wrapInput(etDst))
+                .setPositiveButton("Push File", (d, w) -> {
+                    String dst = etDst.getText().toString().trim();
+                    if (dst.isEmpty()) return;
+                    plProgress.setVisibility(View.VISIBLE);
+                    executor.execute(() -> {
+                        try {
+                            File tmp = new File(requireContext().getCacheDir(), "push_" + shortName);
+                            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                                fos.write(src.getBytes(StandardCharsets.UTF_8));
+                            }
+                            boolean ok = ShizukuDataManager.copyFile(tmp.getAbsolutePath(), dst);
+                            tmp.delete();
+                            runOnUi(() -> {
+                                plProgress.setVisibility(View.GONE);
+                                appendConsole(ok ? ("[LuaPush OK] -> " + dst) : "[LuaPush FAIL] Grant Shizuku first!");
+                                Toast.makeText(getContext(), ok ? ("Pushed -> " + dst) : "Push failed — Grant Shizuku first!", Toast.LENGTH_LONG).show();
+                            });
+                        } catch (Exception e) {
+                            runOnUi(() -> {
+                                plProgress.setVisibility(View.GONE);
+                                Toast.makeText(getContext(), "Push error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override
