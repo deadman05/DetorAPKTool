@@ -671,7 +671,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildEditedApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[DetorModder v7.1 Ultra] Starting 1-Click Smart Pipeline...");
+        tvModConsole.setText("[DetorModder v7.2 Ultra] Starting 1-Click Smart Pipeline...");
 
         executor.execute(() -> {
             try {
@@ -694,6 +694,8 @@ public class ModEditorFragment extends Fragment {
                 opts.disableManifestAds = modNoAds;
                 opts.removeTelegramPopups = modNoAds;
                 opts.bypassRootCheck = modBypass;
+                opts.bypassAntiDebug = modBypass;
+                opts.bypassSslPinning = modBypass;
                 opts.disableForceUpdate = modBypass;
                 opts.zeroAssetPrices = modCoins;
                 opts.boostAssetRewards = modCoins;
@@ -900,6 +902,8 @@ public class ModEditorFragment extends Fragment {
             opts.disableManifestAds = modNoAds;
             opts.removeTelegramPopups = modNoAds;
             opts.bypassRootCheck = modBypass;
+            opts.bypassAntiDebug = modBypass;
+            opts.bypassSslPinning = modBypass;
             opts.disableForceUpdate = modBypass;
             opts.zeroAssetPrices = modCoins;
             opts.boostAssetRewards = modCoins;
@@ -1323,7 +1327,7 @@ public class ModEditorFragment extends Fragment {
         btnBuildNativeApk.setEnabled(false);
         progressModScan.setVisibility(View.VISIBLE);
         layoutModOutput.setVisibility(View.GONE);
-        tvModConsole.setText("[Unified v7.1 Ultra] Building Universal APK -> Native:" + nativePatchQueue.size()
+        tvModConsole.setText("[Unified v7.2 Ultra] Building Universal APK -> Native:" + nativePatchQueue.size()
                 + " | Assets:" + customAssetQueue.size()
                 + " | Merge1Click:" + mergeOneClick + " | Clone:" + quickClone);
 
@@ -1620,7 +1624,7 @@ public class ModEditorFragment extends Fragment {
             return;
         }
         progressModScan.setVisibility(View.VISIBLE);
-        appendConsole("[AutoNative v7.1 Ultra] Auto-discovering Important, Extra & Custom ARM64 hooks...");
+        appendConsole("[AutoNative v7.2 Ultra] Auto-discovering Important, Extra & Custom ARM64 hooks...");
         executor.execute(() -> {
             try {
                 if (lastNativeScan == null || !target.equals(lastAutoNativeFile)) {

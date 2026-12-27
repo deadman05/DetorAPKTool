@@ -847,7 +847,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:text="Bina Root ke game ke andar live Coins, Health, Gun Ammo, Vehicle Speed, Position (I32/FLT/I64/DBL + Unknown Fuzzy) scan, edit &amp; freeze karein."
+                        android:text="Bina Root ke game ke andar Live SpeedHack (0.5x..10x), RAM/XOR ObscuredInt Scanner, Batch Edit/Freeze, Struct Explorer (+128B), Live .so RAM Dumper &amp; PlayerPrefs/Saves Editor chalayein!"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
 
@@ -1079,7 +1079,7 @@
                 android:padding="10dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[ProLab v7.1 Ultra] Dedicated Dumper • Safe Patcher • Mod Menu Builder • RAM Lab ready."
+                android:text="[ProLab v7.2 Ultra] Dedicated Dumper • Safe Patcher • Mod Menu Builder • RAM Lab ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textIsSelectable="true" />

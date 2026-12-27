@@ -229,6 +229,7 @@ public class ProLabFragment extends Fragment {
 
         // Target Picker
         v.findViewById(R.id.plBtnPickApk).setOnClickListener(view -> apkPicker.launch(new String[]{"*/*"}));
+        plTvProtectionBanner.setOnClickListener(view -> openDeepProtectionReportDialog());
 
         // Tab 1: Dumper Listeners
         v.findViewById(R.id.plBtnScanLibs).setOnClickListener(view -> runNativeSoScan());
@@ -677,7 +678,7 @@ public class ProLabFragment extends Fragment {
                         fileName = lastDumpLibShort.replace(".so", "") + "_offsets.h";
                     } else {
                         StringBuilder sb = new StringBuilder();
-                        sb.append("=== Detor APK Tool v7.1 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
+                        sb.append("=== Detor APK Tool v7.2 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
                         for (Map.Entry<String, List<ElfArm64Patcher.CategorizedOffsetHit>> e : lastCategorizedDump.entrySet()) {
                             sb.append("## ").append(e.getKey()).append(" (").append(e.getValue().size()).append(")\n");
                             for (ElfArm64Patcher.CategorizedOffsetHit h : e.getValue()) {
@@ -1444,7 +1445,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[SafePatcher v7.1] Patching ONLY queued .so offsets...");
+        plTvConsole.setText("[SafePatcher v7.2] Patching ONLY queued .so offsets...");
 
         executor.execute(() -> {
             try {
@@ -1612,7 +1613,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[ModMenu Studio v7.1] Building Floating Mod Menu (" + menuTitle + ")...");
+        plTvConsole.setText("[ModMenu Studio v7.2] Building Floating Mod Menu (" + menuTitle + ")...");
 
         executor.execute(() -> {
             try {
@@ -1690,7 +1691,7 @@ public class ProLabFragment extends Fragment {
         boolean quickClone = plCbRamClone != null && plCbRamClone.isChecked();
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[RAM Lab v7.1] Injecting No-Root libdetormem.so RAM Scanner...");
+        plTvConsole.setText("[RAM Lab v7.2] Injecting No-Root libdetormem.so RAM Scanner...");
 
         executor.execute(() -> {
             try {
@@ -1820,4 +1821,35 @@ public class ProLabFragment extends Fragment {
         super.onDestroy();
         executor.shutdownNow();
     }
+
+    private void openDeepProtectionReportDialog() {
+        GameProtectionAnalyzer.AnalysisReport rep = SharedApkState.getLastProtectionReport();
+        if (rep == null) {
+            Toast.makeText(getContext(), "Pehle koi APK select karein taaki Deep Protection scan chale", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ScrollView sv = new ScrollView(requireContext());
+        TextView tv = new TextView(requireContext());
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextSize(10.5f);
+        tv.setPadding(36, 20, 36, 16);
+        tv.setTextIsSelectable(true);
+        tv.setText(rep.detailedReport());
+        sv.addView(tv);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Anti-Cheat & Protection Analyzer (" + rep.riskLevel + ")")
+                .setView(sv)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Copy Report", (d, w) -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("DetorProtectionReport", rep.detailedReport()));
+                            Toast.makeText(getContext(), "Copied protection report!", Toast.LENGTH_SHORT).show();
+                        }
+                    } catch (Throwable ignored) {}
+                })
+                .show();
+    }
+
 }
