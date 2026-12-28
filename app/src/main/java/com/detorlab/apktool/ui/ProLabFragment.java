@@ -70,7 +70,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Detor APK Tool v8.1 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
+ * Detor APK Tool v8.1.2 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
  * 4 Clean Separate Sections:
  *   0: Dumper   (Engine/Anti-Cheat Guard, .so Libs, Auto-Hooks, Categorized Dumper, Unity Metadata, dump.cs, XREF, AOB, .h/.txt Export)
  *   1: Patcher  (ARM64 ASM Builder, Disasm, Batch Offset Importer, Safe Orig-Bytes Guard, Safe Patch Offsets Only, Export .so)

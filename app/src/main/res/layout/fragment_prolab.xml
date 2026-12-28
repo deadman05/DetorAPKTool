@@ -1858,7 +1858,7 @@
                 android:padding="10dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[ProLab v8.1 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
+                android:text="[ProLab v8.1.2 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textIsSelectable="true" />

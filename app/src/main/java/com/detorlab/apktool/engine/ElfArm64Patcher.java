@@ -973,11 +973,13 @@ public class ElfArm64Patcher {
     };
 
     private static final String[] SDK_UTILITY_LIB_HINTS = {
-        "antsvoice", "voice", "gcloudvoice", "anogs", "tersafe", "tprt", "crash", "bugly",
-        "firebase", "conscrypt", "c++_shared", "sqlite", "ffmpeg", "curl", "ssl", "crypto",
-        "fmod", "wwise", "openal", "protobuf", "mmkv", "xlog", "detormem", "ads", "admob",
-        "applovin", "ironsource", "vungle", "pangle", "mbridge", "bigo", "moloco", "agora",
-        "webrtc", "zlib", "png", "jpeg", "webp", "freetype", "harfbuzz", "icu"
+        "antsvoice", "voice", "gcloudvoice", "anogs", "anort", "tersafe", "tprt",
+        "roosternn", "roosterplugin", "tbluedata", "tdatamaster", "signer", "hdmpve",
+        "crash", "bugly", "firebase", "conscrypt", "c++_shared", "sqlite", "ffmpeg",
+        "curl", "ssl", "crypto", "fmod", "wwise", "openal", "protobuf", "mmkv", "xlog",
+        "detormem", "ads", "admob", "applovin", "ironsource", "vungle", "pangle",
+        "mbridge", "bigo", "moloco", "agora", "webrtc", "zlib", "png", "jpeg", "webp",
+        "freetype", "harfbuzz", "icu"
     };
 
     public static boolean isSdkOrUtilityLib(String libPathOrName) {
@@ -1018,7 +1020,7 @@ public class ElfArm64Patcher {
 
         // Tier 3: Explicitly demote SDK/Voice/Anti-Cheat/Utility libraries
         if (isSdkOrUtilityLib(shortName)) {
-            if (shortName.contains("anogs") || shortName.contains("tersafe")) return 120;
+            if (shortName.contains("anogs") || shortName.contains("anort") || shortName.contains("tersafe")) return 120;
             return 50;
         }
 
@@ -1035,6 +1037,14 @@ public class ElfArm64Patcher {
                 || l.contains("cxa_") || l.contains("std::") || l.contains("allocator")
                 || l.contains("fallback_malloc") || l.contains("bad_alloc")
                 || l.contains("invalid block") || l.contains("invalid stored block")
+                || l.contains("incorrect header check") || l.contains("insufficient lookahead")
+                || l.contains("incorrect data check") || l.contains("incorrect length check")
+                || l.contains("unknown header flags") || l.contains("header crc mismatch")
+                || l.contains("invalid code lengths") || l.contains("invalid bit length")
+                || l.contains("invalid distance") || l.contains("invalid literal")
+                || l.contains("too many length") || l.contains("need dictionary")
+                || l.contains("unknown compression method") || l.contains("invalid window size")
+                || l.contains("incompatible version") || l.contains("invalid distances set")
                 || l.contains("thread-local") || l.contains("block-literal")
                 || l.contains("unsupported restore location") || l.contains("not enough codes")
                 || l.contains("property_get") || l.contains("libc_malloc")

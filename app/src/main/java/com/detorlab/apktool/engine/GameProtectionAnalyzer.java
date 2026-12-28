@@ -58,7 +58,7 @@ public class GameProtectionAnalyzer {
 
         public String fullReportText() {
             StringBuilder sb = new StringBuilder();
-            sb.append("=== DETOR v8.0 DEEP PROTECTION & ENGINE AUDIT ===\n\n");
+            sb.append("=== DETOR v8.1.2 DEEP PROTECTION & ENGINE AUDIT ===\n\n");
             sb.append("Game/App Engine : ").append(engineName).append("\n");
             sb.append("Risk Level      : ").append(riskLevel).append("\n");
             sb.append("ABIs Present    : ").append(abis.isEmpty() ? "None (DEX-Only)" : join(abis, ", ")).append("\n");
@@ -152,6 +152,12 @@ public class GameProtectionAnalyzer {
                 if (libName.contains("anogs") || libName.contains("tersafe") || libName.contains("tprt") || libName.contains("tdatamaster")) {
                     acSet.add("Tencent ACE/MTP (" + origLib + ")");
                     hasHeavyAntiCheat = true;
+                } else if (libName.contains("anort")) {
+                    acSet.add("Tencent ANO Runtime (" + origLib + ")");
+                    hasHeavyAntiCheat = true;
+                } else if (libName.contains("roosternn") || libName.contains("roosterplugin")) {
+                    acSet.add("Tencent RoosterNN AI/Security (" + origLib + ")");
+                    hasHeavyAntiCheat = true;
                 } else if (libName.contains("liapp")) {
                     acSet.add("LIAPP Anti-Cheat (" + origLib + ")");
                     hasHeavyAntiCheat = true;
@@ -212,6 +218,12 @@ public class GameProtectionAnalyzer {
                 } else if (libName.contains("arxan")) {
                     packerSet.add("Arxan / Digital.ai (" + origLib + ")");
                     hasPacker = true;
+                } else if (libName.equals("libsigner.so") || libName.contains("signer")) {
+                    packerSet.add("Native Request Signer (" + origLib + ")");
+                    hasLightIntegrity = true;
+                } else if (libName.contains("tbluedata")) {
+                    packerSet.add("Tencent TBlueData Telemetry (" + origLib + ")");
+                    hasLightIntegrity = true;
                 } else if (libName.contains("tool-checker") || libName.contains("rootbeer")) {
                     packerSet.add("RootBeer Native Check (" + origLib + ")");
                     hasLightIntegrity = true;

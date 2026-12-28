@@ -10,8 +10,8 @@ android {
         applicationId "com.detorlab.apktool"
         minSdk 26
         targetSdk 34
-        versionCode 24
-        versionName "8.1.1"
+        versionCode 25
+        versionName "8.1.2"
     }
 
     signingConfigs {
