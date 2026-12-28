@@ -884,7 +884,7 @@ public class ElfArm64Patcher {
     public static List<ApkEntryInfo> listAllEntries(Context context, File baseOrBundle, List<File> splits) throws Exception {
         if (isStandaloneSoFile(baseOrBundle)) {
             List<ApkEntryInfo> single = new ArrayList<>();
-            single.add(new ApkEntryInfo("lib/arm64-v8a/" + baseOrBundle.getName(), baseOrBundle.length(), baseOrBundle.length()));
+            single.add(new ApkEntryInfo("lib/arm64-v8a/" + baseOrBundle.getName(), baseOrBundle.length(), baseOrBundle.length(), true));
             return single;
         }
         LinkedHashMap<String, ApkEntryInfo> map = new LinkedHashMap<>();

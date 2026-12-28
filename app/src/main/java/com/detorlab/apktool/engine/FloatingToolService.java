@@ -305,7 +305,8 @@ public class FloatingToolService extends Service {
                         if (sc > bestScore) { bestScore = sc; best = li; }
                     }
                     final String chosen = best.shortName;
-                    tvOut.post(() -> tvOut.setText("Dumping " + chosen + " (" + best.baseHex + ") with ELF64 fix..."));
+                    final String baseHex = best.baseHex;
+                    tvOut.post(() -> tvOut.setText("Dumping " + chosen + " (" + baseHex + ") with ELF64 fix..."));
                     RootLiveDumperEngine.DumpResult dr = RootLiveDumperEngine.dumpRunningSo(this, pkg, chosen);
                     tvOut.post(() -> tvOut.setText(dr.success
                             ? ("SUCCESS! Dumped " + chosen + "\nSaved: " + dr.savedFile.getAbsolutePath())
