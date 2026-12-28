@@ -33,6 +33,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -526,11 +527,19 @@ public final class DetorMemOverlay {
 
         LinearLayout topTools = new LinearLayout(act);
         topTools.setOrientation(LinearLayout.HORIZONTAL);
-        Button btnLibs = makeMiniBtn(act, "Loaded .so Libs", "#06B6D4");
-        Button btnReset = makeMiniBtn(act, "Reset Scan", "#F59E0B");
-        topTools.addView(btnLibs, new LinearLayout.LayoutParams(0, dp(act, 28), 1.2f));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, dp(act, 28), 1f);
-        rlp.leftMargin = dp(act, 6);
+        Button btnLibs = makeMiniBtn(act, "Libs", "#06B6D4");
+        Button btnDumpSo = makeMiniBtn(act, "Dump .so", "#10B981");
+        Button btnDumpMeta = makeMiniBtn(act, "Dump Meta", "#A855F7");
+        Button btnReset = makeMiniBtn(act, "Reset", "#F59E0B");
+        topTools.addView(btnLibs, new LinearLayout.LayoutParams(0, dp(act, 28), 0.85f));
+        LinearLayout.LayoutParams d1 = new LinearLayout.LayoutParams(0, dp(act, 28), 1.1f);
+        d1.leftMargin = dp(act, 4);
+        topTools.addView(btnDumpSo, d1);
+        LinearLayout.LayoutParams d2 = new LinearLayout.LayoutParams(0, dp(act, 28), 1.15f);
+        d2.leftMargin = dp(act, 4);
+        topTools.addView(btnDumpMeta, d2);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, dp(act, 28), 0.85f);
+        rlp.leftMargin = dp(act, 4);
         topTools.addView(btnReset, rlp);
         ramBox.addView(topTools);
 
@@ -655,6 +664,82 @@ public final class DetorMemOverlay {
                 rows.clear();
                 adapter.notifyDataSetChanged();
                 tvStatus.setText("Reset done! Ready for new scan.");
+            }
+        });
+
+        btnDumpSo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                tvStatus.setText("Loading game .so list for Non-Root Dump...");
+                sExec.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String[] libs = DetorMemNative.nativeGetLoadedLibs();
+                        sMain.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (libs == null || libs.length == 0) {
+                                    Toast.makeText(act, "No game .so loaded yet", Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                new AlertDialog.Builder(act)
+                                        .setTitle("Non-Root Live .so Dump (ELF Fix)")
+                                        .setItems(libs, new DialogInterface.OnClickListener() {
+                                            @Override
+                                            public void onClick(DialogInterface d, int which) {
+                                                String row = libs[which];
+                                                final String libName = row.contains("|")
+                                                        ? row.substring(row.indexOf('|') + 1).trim() : row.trim();
+                                                tvStatus.setText("Dumping " + libName + " from RAM...");
+                                                sExec.execute(new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        File dir = act.getExternalFilesDir("DetorDumps");
+                                                        if (dir == null) dir = act.getFilesDir();
+                                                        if (!dir.exists()) dir.mkdirs();
+                                                        File outF = new File(dir, "dumped_" + libName);
+                                                        final String res = DetorMemNative.nativeDumpLoadedSo(libName, outF.getAbsolutePath());
+                                                        sMain.post(new Runnable() {
+                                                            @Override
+                                                            public void run() {
+                                                                tvStatus.setText(res);
+                                                                Toast.makeText(act, res, Toast.LENGTH_LONG).show();
+                                                            }
+                                                        });
+                                                    }
+                                                });
+                                            }
+                                        })
+                                        .setNegativeButton("Cancel", null)
+                                        .show();
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        btnDumpMeta.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                tvStatus.setText("Scanning RAM for decrypted Unity global-metadata.dat...");
+                sExec.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        File dir = act.getExternalFilesDir("DetorDumps");
+                        if (dir == null) dir = act.getFilesDir();
+                        if (!dir.exists()) dir.mkdirs();
+                        File outF = new File(dir, "global-metadata.dat");
+                        final String res = DetorMemNative.nativeDumpUnityMetadata(outF.getAbsolutePath());
+                        sMain.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                tvStatus.setText(res);
+                                Toast.makeText(act, res, Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                });
             }
         });
 

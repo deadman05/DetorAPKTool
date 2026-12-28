@@ -704,4 +704,177 @@ Java_com_detorlab_sigkill_DetorMemNative_nativeClearFreezes(JNIEnv*, jclass) {
     gFreezes.clear();
 }
 
+
+// ==================== v8.2 ULTRA: NON-ROOT IN-PROCESS DECRYPTED .SO & UNITY METADATA DUMPER ====================
+
+static void fixSelfDumpedElf64(std::vector<uint8_t>& buf) {
+    if (buf.size() < 64) return;
+    if (buf[0] != 0x7F || buf[1] != 'E' || buf[2] != 'L' || buf[3] != 'F') return;
+    if (buf[4] != 2) return;
+
+    uint64_t ePhoff = 0;
+    uint16_t ePhentsize = 0, ePhnum = 0;
+    std::memcpy(&ePhoff, buf.data() + 32, 8);
+    std::memcpy(&ePhentsize, buf.data() + 54, 2);
+    std::memcpy(&ePhnum, buf.data() + 56, 2);
+
+    uint64_t zero64 = 0;
+    uint16_t zero16 = 0;
+    std::memcpy(buf.data() + 40, &zero64, 8);
+    std::memcpy(buf.data() + 60, &zero16, 2);
+    std::memcpy(buf.data() + 62, &zero16, 2);
+
+    if (ePhoff == 0 || ePhentsize < 56 || ePhnum == 0) return;
+    uint64_t minLoadVaddr = ~0ULL;
+    for (uint16_t i = 0; i < ePhnum; i++) {
+        size_t pos = static_cast<size_t>(ePhoff + static_cast<uint64_t>(i) * ePhentsize);
+        if (pos + 56 > buf.size()) break;
+        uint32_t pType = 0;
+        std::memcpy(&pType, buf.data() + pos, 4);
+        if (pType == 1) {
+            uint64_t pVaddr = 0;
+            std::memcpy(&pVaddr, buf.data() + pos + 16, 8);
+            if (pVaddr < minLoadVaddr) minLoadVaddr = pVaddr;
+        }
+    }
+    if (minLoadVaddr == ~0ULL) minLoadVaddr = 0;
+    for (uint16_t i = 0; i < ePhnum; i++) {
+        size_t pos = static_cast<size_t>(ePhoff + static_cast<uint64_t>(i) * ePhentsize);
+        if (pos + 56 > buf.size()) break;
+        uint32_t pType = 0;
+        std::memcpy(&pType, buf.data() + pos, 4);
+        if (pType == 1 || pType == 2) {
+            uint64_t pVaddr = 0, pMemsz = 0;
+            std::memcpy(&pVaddr, buf.data() + pos + 16, 8);
+            std::memcpy(&pMemsz, buf.data() + pos + 40, 8);
+            uint64_t newOff = (pVaddr >= minLoadVaddr) ? (pVaddr - minLoadVaddr) : pVaddr;
+            if (newOff < buf.size()) {
+                uint64_t maxAvail = buf.size() - newOff;
+                uint64_t newFilesz = (pMemsz <= maxAvail) ? pMemsz : maxAvail;
+                std::memcpy(buf.data() + pos + 8, &newOff, 8);
+                std::memcpy(buf.data() + pos + 32, &newFilesz, 8);
+            }
+        }
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_detorlab_sigkill_DetorMemNative_nativeDumpLoadedSo(JNIEnv* env, jclass, jstring jLibName, jstring jOutPath) {
+    std::string target = shortLibName(jstrToStd(env, jLibName));
+    std::string outPath = jstrToStd(env, jOutPath);
+    if (target.empty() || outPath.empty()) return env->NewStringUTF("ERR|Invalid arguments");
+
+    std::vector<MemRegion> maps = parseSelfMaps();
+    uintptr_t minBase = ~static_cast<uintptr_t>(0);
+    uintptr_t maxEnd = 0;
+    for (const auto& r : maps) {
+        if (!r.name.empty() && r.name.find(target) != std::string::npos) {
+            if (r.start < minBase) minBase = r.start;
+            if (r.end > maxEnd) maxEnd = r.end;
+        }
+    }
+    if (maxEnd <= minBase) {
+        return env->NewStringUTF(("ERR|Library not mapped in /proc/self/maps: " + target).c_str());
+    }
+    size_t span = static_cast<size_t>(maxEnd - minBase);
+    if (span > 220UL * 1024UL * 1024UL) {
+        return env->NewStringUTF("ERR|Library span too large for in-process dump");
+    }
+
+    std::vector<uint8_t> dumpBuf(span, 0);
+    size_t copied = 0;
+    for (const auto& r : maps) {
+        if (!r.readable) continue;
+        if (r.end <= minBase || r.start >= maxEnd) continue;
+        uintptr_t s = (r.start > minBase) ? r.start : minBase;
+        uintptr_t e = (r.end < maxEnd) ? r.end : maxEnd;
+        for (uintptr_t p = s; p < e; p += 4096) {
+            size_t chunk = (e - p < 4096) ? static_cast<size_t>(e - p) : 4096;
+            size_t dstOff = static_cast<size_t>(p - minBase);
+            if (dstOff + chunk <= dumpBuf.size()) {
+                if (safeRead(p, dumpBuf.data() + dstOff, chunk)) copied += chunk;
+            }
+        }
+    }
+    if (copied < 64) return env->NewStringUTF("ERR|Could not read library pages");
+
+    fixSelfDumpedElf64(dumpBuf);
+
+    FILE* f = std::fopen(outPath.c_str(), "wb");
+    if (!f) return env->NewStringUTF(("ERR|Cannot open output: " + outPath).c_str());
+    std::fwrite(dumpBuf.data(), 1, dumpBuf.size(), f);
+    std::fclose(f);
+
+    char msg[256];
+    std::snprintf(msg, sizeof(msg), "OK|Dumped %s (%zu KB) @ 0x%llX -> %s",
+                  target.c_str(), dumpBuf.size() / 1024,
+                  static_cast<unsigned long long>(minBase), outPath.c_str());
+    return env->NewStringUTF(msg);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_detorlab_sigkill_DetorMemNative_nativeDumpUnityMetadata(JNIEnv* env, jclass, jstring jOutPath) {
+    std::string outPath = jstrToStd(env, jOutPath);
+    if (outPath.empty()) return env->NewStringUTF("ERR|Invalid output path");
+
+    std::vector<MemRegion> maps = parseSelfMaps();
+    uintptr_t foundAddr = 0;
+    size_t foundSize = 0;
+    int foundVer = 0;
+    uint8_t hdr[256];
+
+    for (const auto& r : maps) {
+        if (!r.readable || r.executable) continue;
+        if (r.name.find("/system/") == 0 || r.name.find("/apex/") == 0 || r.name.find("/vendor/") == 0) continue;
+        size_t sz = static_cast<size_t>(r.end - r.start);
+        if (sz < 4096 || sz > 128UL * 1024UL * 1024UL) continue;
+
+        for (uintptr_t page = r.start; page < r.end; page += 4096) {
+            if (!safeRead(page, hdr, 64)) continue;
+            uint32_t magic = 0;
+            int32_t ver = 0;
+            std::memcpy(&magic, hdr, 4);
+            std::memcpy(&ver, hdr + 4, 4);
+            if (magic == 0xFAB11BAFU && ver >= 20 && ver <= 35) {
+                int32_t maxEnd = 0;
+                if (safeRead(page, hdr, sizeof(hdr))) {
+                    for (int off = 8; off <= 240; off += 8) {
+                        int32_t tOff = 0, tSz = 0;
+                        std::memcpy(&tOff, hdr + off, 4);
+                        std::memcpy(&tSz, hdr + off + 4, 4);
+                        if (tOff > 0 && tSz >= 0 && tOff + tSz <= static_cast<int32_t>(r.end - page)) {
+                            if (tOff + tSz > maxEnd) maxEnd = tOff + tSz;
+                        }
+                    }
+                }
+                foundAddr = page;
+                foundVer = ver;
+                foundSize = (maxEnd >= 4096) ? static_cast<size_t>(maxEnd) : static_cast<size_t>(r.end - page);
+                break;
+            }
+        }
+        if (foundAddr != 0) break;
+    }
+
+    if (foundAddr == 0 || foundSize == 0) {
+        return env->NewStringUTF("ERR|Unity global-metadata.dat (0xFAB11BAF) not found in RAM");
+    }
+
+    std::vector<uint8_t> meta(foundSize, 0);
+    for (size_t off = 0; off < foundSize; off += 4096) {
+        size_t chunk = (foundSize - off < 4096) ? (foundSize - off) : 4096;
+        safeRead(foundAddr + off, meta.data() + off, chunk);
+    }
+
+    FILE* f = std::fopen(outPath.c_str(), "wb");
+    if (!f) return env->NewStringUTF(("ERR|Cannot open output: " + outPath).c_str());
+    std::fwrite(meta.data(), 1, meta.size(), f);
+    std::fclose(f);
+
+    char msg[256];
+    std::snprintf(msg, sizeof(msg), "OK|Unity Metadata v%d (%zu KB) -> %s",
+                  foundVer, meta.size() / 1024, outPath.c_str());
+    return env->NewStringUTF(msg);
+}
+
 } // extern "C"

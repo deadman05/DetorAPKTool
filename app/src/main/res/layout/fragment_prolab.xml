@@ -68,7 +68,7 @@
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="34dp"
-                        android:text="Pick APK"
+                        android:text="APK / .so"
                         android:textSize="10sp"
                         android:textColor="@color/accent_cyan"
                         app:strokeColor="@color/accent_cyan"
@@ -325,6 +325,38 @@
                             android:textSize="10sp"
                             android:textColor="@color/accent_purple"
                             app:strokeColor="@color/accent_purple"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnOpenStandaloneSo"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="Open Dumped .so"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnStringsExplorer"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="Strings Search"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
 
@@ -864,7 +896,7 @@
             </LinearLayout>
 
             <!-- =================================================== -->
-            <!-- TAB 4: RAM LAB (No-Root MemScanner + Float + Calc)  -->
+            <!-- TAB 4: RAM LAB (VMOS Root Dumper + Non-Root MemScanner) -->
             <!-- =================================================== -->
             <LinearLayout
                 android:id="@+id/plPanelRamLab"
@@ -874,7 +906,148 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <!-- Card 1: No-Root In-Game RAM Scanner Injector -->
+                <!-- Card 0: VMOS / Root Live Runtime Dumper (Zero-Repack) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="VMOS / Root Live Runtime Dumper (Zero-Repack)"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/plTvRootDumpStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:padding="8dp"
+                        android:background="@drawable/bg_terminal"
+                        android:fontFamily="monospace"
+                        android:text="VMOS (64-bit Root ON) / Rooted phone par original running game se decrypted .so (ELF64 fix), Unity global-metadata.dat aur live RAM scan karein."
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="10sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/plEtRootTargetPkg"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.5"
+                            android:paddingHorizontal="10dp"
+                            android:background="@drawable/bg_terminal"
+                            android:hint="Package (e.g. com.pubg.imobile)"
+                            android:text="com.pubg.imobile"
+                            android:fontFamily="monospace"
+                            android:textColor="@color/text_primary"
+                            android:textColorHint="@color/text_muted"
+                            android:textSize="10.5sp"
+                            android:singleLine="true" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnRootPkgUseCurrent"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="0.7"
+                            android:layout_marginStart="6dp"
+                            android:text="Target"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnCheckRootDump"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="0.9"
+                            android:text="Check Root"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_cyan"
+                            app:strokeColor="@color/accent_cyan"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnRootDumpSo"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.35"
+                            android:layout_marginStart="6dp"
+                            android:text="Dump Live .so (ELF Fix)"
+                            android:textSize="10sp"
+                            android:textColor="@color/bg_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/accent_amber"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnRootDumpMeta"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="Dump Unity Meta"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_purple"
+                            app:strokeColor="@color/accent_purple"
+                            app:cornerRadius="8dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/plBtnRootRamScan"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:text="Root RAM Scan"
+                            android:textSize="10sp"
+                            android:textColor="@color/accent_emerald"
+                            app:strokeColor="@color/accent_emerald"
+                            app:cornerRadius="8dp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/plBtnLoadLastDump"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="6dp"
+                        android:text="Open Last Dumped .so -> Dumper Tab"
+                        android:textSize="10sp"
+                        android:textColor="@color/accent_emerald"
+                        app:strokeColor="@color/accent_emerald"
+                        app:cornerRadius="8dp" />
+                </LinearLayout>
+
+                <!-- Card 1: No-Root In-Game RAM Scanner + Decrypted .so Dumper Injector -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -885,7 +1058,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="No-Root In-Game RAM Scanner (libdetormem.so)"
+                        android:text="No-Root In-Game RAM Scanner + .so/Meta Dumper"
                         android:textColor="@color/accent_emerald"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -894,7 +1067,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:text="Bina Root ke game ke andar live Coins, Health, Gun Ammo, Vehicle Speed, Position (I32/FLT/I64/DBL + Unknown Fuzzy) scan, edit &amp; freeze karein."
+                        android:text="Bina Root &amp; bina VMOS ke game ke andar live RAM scan/edit/freeze + decrypted .so &amp; Unity global-metadata.dat dump karein (Offline/Unity games)."
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
 
@@ -1858,7 +2031,7 @@
                 android:padding="10dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[ProLab v8.1.2 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
+                android:text="[ProLab v8.2 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textIsSelectable="true" />

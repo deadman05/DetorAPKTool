@@ -33,4 +33,8 @@ public final class DetorMemNative {
     public static native String[] nativeGetLoadedLibs();
     public static native void nativeReset();
     public static native void nativeClearFreezes();
+
+    // Non-Root In-Game Decrypted .so & Unity Metadata Dumper (v8.2)
+    public static native String nativeDumpLoadedSo(String libName, String outPath);
+    public static native String nativeDumpUnityMetadata(String outPath);
 }

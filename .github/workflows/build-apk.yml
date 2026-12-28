@@ -51,6 +51,10 @@ jobs:
             -o app/src/main/assets/libdetormem_arm64.so \
             -llog -pthread
           ls -lh app/src/main/assets/libdetormem_arm64.so
+          "$CLANG_BIN" -std=c++14 -fPIE -pie -O2 -Wall \
+            rootdump_src/detor_rootdump.cpp \
+            -o app/src/main/assets/detor_rootdump_arm64
+          ls -lh app/src/main/assets/detor_rootdump_arm64
 
       - name: Compile SigKill + In-Game Floating MemScanner Payload (sigkill_hook.dex)
         run: |
@@ -86,13 +90,13 @@ jobs:
       - name: Rename Output APKs
         run: |
           mkdir -p output-apks
-          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v8.1.2-Ultra-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v8.1.2-Ultra-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output-apks/DetorAPKTool-v8.2-Ultra-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk output-apks/DetorAPKTool-v8.2-Ultra-release.apk
           ls -lh output-apks/
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DetorAPKTool-v8.1.2-Ultra-APKs
+          name: DetorAPKTool-v8.2-Ultra-APKs
           path: output-apks/*.apk
           retention-days: 30

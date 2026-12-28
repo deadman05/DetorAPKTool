@@ -230,8 +230,30 @@ public class ElfArm64Patcher {
         return sb.toString();
     }
 
+    public static boolean isStandaloneSoFile(File f) {
+        if (f == null || !f.exists() || !f.isFile()) return false;
+        if (f.getName().toLowerCase(Locale.US).endsWith(".so")) return true;
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+            byte[] m = new byte[4];
+            if (fis.read(m) == 4 && m[0] == 0x7F && m[1] == 'E' && m[2] == 'L' && m[3] == 'F') return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     public static NativeScanResult scanNativeAndAssets(Context context, File baseOrBundle, List<File> splits) throws Exception {
         NativeScanResult result = new NativeScanResult();
+        if (isStandaloneSoFile(baseOrBundle)) {
+            String libPath = "lib/arm64-v8a/" + baseOrBundle.getName();
+            result.arm64Libs.add(libPath);
+            result.arm64LibSizes.put(libPath, baseOrBundle.length());
+            if (baseOrBundle.length() <= 64L * 1024L * 1024L) {
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(baseOrBundle)) {
+                    byte[] soBytes = readAll(fis);
+                    parseElf64Symbols(libPath, soBytes, result.symbols);
+                } catch (OutOfMemoryError ignored) {}
+            }
+            return result;
+        }
         List<File> filesToInspect = new ArrayList<>();
         File tempDir = null;
 
@@ -552,6 +574,11 @@ public class ElfArm64Patcher {
     }
 
     public static byte[] readEntryFromBundle(Context context, File baseOrBundle, List<File> splits, String targetEntryPath) throws Exception {
+        if (isStandaloneSoFile(baseOrBundle)) {
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(baseOrBundle)) {
+                return readAll(fis);
+            }
+        }
         if (FileHelper.isBundleExtension(baseOrBundle.getName())) {
             File tempDir = new File(context.getCacheDir(), "assetread_" + System.currentTimeMillis());
             tempDir.mkdirs();
@@ -855,6 +882,11 @@ public class ElfArm64Patcher {
     }
 
     public static List<ApkEntryInfo> listAllEntries(Context context, File baseOrBundle, List<File> splits) throws Exception {
+        if (isStandaloneSoFile(baseOrBundle)) {
+            List<ApkEntryInfo> single = new ArrayList<>();
+            single.add(new ApkEntryInfo("lib/arm64-v8a/" + baseOrBundle.getName(), baseOrBundle.length(), baseOrBundle.length()));
+            return single;
+        }
         LinkedHashMap<String, ApkEntryInfo> map = new LinkedHashMap<>();
         File tmpDir = new File(context.getCacheDir(), "apk_entries_tmp");
         if (!tmpDir.exists()) tmpDir.mkdirs();
@@ -1553,6 +1585,51 @@ public class ElfArm64Patcher {
             case 271: return "process_vm_writev";
             default: return nr >= 0 ? ("sys_" + nr) : "unknown";
         }
+    }
+
+
+    // ==================== v8.2 ULTRA: FAST .SO ASCII STRINGS EXPLORER ====================
+
+    public static class AsciiStringHit {
+        public final long fileOffset;
+        public final String value;
+
+        public AsciiStringHit(long fileOffset, String value) {
+            this.fileOffset = fileOffset;
+            this.value = value;
+        }
+
+        public String displayLine() {
+            return String.format(Locale.US, "[0x%X] \"%s\"", fileOffset, value);
+        }
+    }
+
+    public static List<AsciiStringHit> searchAsciiStrings(byte[] data, String query, int maxHits) {
+        List<AsciiStringHit> out = new ArrayList<>();
+        if (data == null || data.length < 64) return out;
+        String q = (query != null) ? query.trim().toLowerCase(Locale.US) : "";
+        int start = -1;
+        for (int i = 0; i < data.length; i++) {
+            int b = data[i] & 0xFF;
+            if (b >= 0x20 && b <= 0x7E) {
+                if (start < 0) start = i;
+            } else {
+                if (b == 0 && start >= 0) {
+                    int len = i - start;
+                    if (len >= 4 && len <= 128) {
+                        String s = new String(data, start, len, StandardCharsets.US_ASCII);
+                        if (q.isEmpty() || s.toLowerCase(Locale.US).contains(q)) {
+                            if (!q.isEmpty() || !isNoiseString(s)) {
+                                out.add(new AsciiStringHit(start, s));
+                                if (out.size() >= maxHits) break;
+                            }
+                        }
+                    }
+                }
+                start = -1;
+            }
+        }
+        return out;
     }
 
 }

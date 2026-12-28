@@ -35,6 +35,7 @@ import com.detorlab.apktool.R;
 import com.detorlab.apktool.SharedApkState;
 import com.detorlab.apktool.engine.ApkRepackerSigner;
 import com.detorlab.apktool.engine.BypassCodeGenerator;
+import com.detorlab.apktool.engine.RootLiveDumperEngine;
 import com.detorlab.apktool.engine.ShizukuDataManager;
 import com.detorlab.apktool.engine.LuaStudioEngine;
 import com.detorlab.apktool.engine.Ue4PakAnalyzer;
@@ -70,7 +71,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Detor APK Tool v8.1.2 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
+ * Detor APK Tool v8.2 Ultra — Dedicated Pro Reverse-Engineering & Mod Studio.
  * 4 Clean Separate Sections:
  *   0: Dumper   (Engine/Anti-Cheat Guard, .so Libs, Auto-Hooks, Categorized Dumper, Unity Metadata, dump.cs, XREF, AOB, .h/.txt Export)
  *   1: Patcher  (ARM64 ASM Builder, Disasm, Batch Offset Importer, Safe Orig-Bytes Guard, Safe Patch Offsets Only, Export .so)
@@ -85,12 +86,12 @@ public class ProLabFragment extends Fragment {
     private LinearLayout plPanelDumper, plPanelPatcher, plPanelModMenu, plPanelRamLab, plPanelDataPak, plPanelPakLab, plPanelLuaLab, plLayoutOutput;
     private TextView plTvTarget, plTvProtectionBanner, plTvDumperStats, plTvQueueSummary,
             plTvMenuSwitchesPreview, plTvCalcResult, plTvSuccessInfo, plTvConsole,
-            plTvShizukuStatus, plTvDataPreview, plTvPakInfo, plTvPakQueueSummary, plTvLuaStats;
+            plTvShizukuStatus, plTvDataPreview, plTvPakInfo, plTvPakQueueSummary, plTvLuaStats, plTvRootDumpStatus;
     private ProgressBar plProgress;
     private MaterialButton plBtnPickLibDump, plBtnPickLibPatch, plBtnPickSymbol, plBtnArm64Preset,
             plBtnMenuTheme, plBtnUninstallOrig, plBtnBrowsePakEntries, plBtnPakVerToggle;
     private EditText plEtOffset, plEtPatchLabel, plEtPatchHex, plEtMenuTitle, plEtMenuAuthor,
-            plEtCalcBase, plEtCalcAddr, plEtDataPath, plEtPakMount, plEtPakOutName, plEtLuaEditor;
+            plEtCalcBase, plEtCalcAddr, plEtDataPath, plEtPakMount, plEtPakOutName, plEtLuaEditor, plEtRootTargetPkg;
     private CheckBox plCbOrigGuard, plCbAntiDebugBypass, plCbPatchClone,
             plCbMenuIncludeRam, plCbMenuNoAds, plCbMenuClone, plCbRamClone, plCbPakZlib;
 
@@ -100,7 +101,7 @@ public class ProLabFragment extends Fragment {
     private String lastDumpLibShort = "libgame.so";
     private long lastCalculatedOffset = -1L;
     private File lastBuiltApk = null;
-    // v8.1 Pak Lab & Lua Lab state
+    // v8.2 Pak Lab & Lua Lab state
     private Ue4PakEngine.PakArchive currentPakArchive = null;
     private final Map<String, byte[]> pakFileOverrides = new LinkedHashMap<>();
     private final Set<String> pakDeletedPaths = new LinkedHashSet<>();
@@ -109,6 +110,7 @@ public class ProLabFragment extends Fragment {
     private String pendingPakAddTargetPath = null;
     private String currentLuaFileName = "script.lua";
     private String currentFullLuaSource = "";
+    private File lastDumpedSoFile = null;
 
     private static final String[] THEME_NAMES = {"Emerald", "Cyan", "Purple", "Amber", "Crimson"};
     private static final String[] THEME_HEXES = {"#10B981", "#06B6D4", "#A855F7", "#F59E0B", "#EF4444"};
@@ -406,6 +408,8 @@ public class ProLabFragment extends Fragment {
         plCbPakZlib = v.findViewById(R.id.plCbPakZlib);
         plTvLuaStats = v.findViewById(R.id.plTvLuaStats);
         plEtLuaEditor = v.findViewById(R.id.plEtLuaEditor);
+        plTvRootDumpStatus = v.findViewById(R.id.plTvRootDumpStatus);
+        plEtRootTargetPkg = v.findViewById(R.id.plEtRootTargetPkg);
         plProgress = v.findViewById(R.id.plProgress);
 
         plBtnPickLibDump = v.findViewById(R.id.plBtnPickLibDump);
@@ -451,6 +455,7 @@ public class ProLabFragment extends Fragment {
                 plPanelPakLab.setVisibility(pos == 5 ? View.VISIBLE : View.GONE);
                 plPanelLuaLab.setVisibility(pos == 6 ? View.VISIBLE : View.GONE);
                 refreshAllSummaries();
+                if (pos == 3) syncRootTargetPkgIfEmpty();
                 if (pos == 4) refreshShizukuStatusUi();
                 if (pos == 5) refreshPakLabUi();
             }
@@ -474,6 +479,8 @@ public class ProLabFragment extends Fragment {
         v.findViewById(R.id.plBtnExportCppHeader).setOnClickListener(view -> openExportDumpsMenu());
         v.findViewById(R.id.plBtnSvcSyscallScan).setOnClickListener(view -> runArm64SyscallScanner());
         v.findViewById(R.id.plBtnFullSecurityReport).setOnClickListener(view -> showFullSecurityAuditDialog());
+        v.findViewById(R.id.plBtnOpenStandaloneSo).setOnClickListener(view -> apkPicker.launch(new String[]{"*/*"}));
+        v.findViewById(R.id.plBtnStringsExplorer).setOnClickListener(view -> openStringsExplorerPrompt());
         plTvProtectionBanner.setOnClickListener(view -> showFullSecurityAuditDialog());
 
         // Tab 2: Patcher Listeners
@@ -510,6 +517,16 @@ public class ProLabFragment extends Fragment {
 
         // Tab 4: RAM Lab Listeners
         v.findViewById(R.id.plBtnInjectRamOnly).setOnClickListener(view -> buildRamScannerOnlyApk());
+        v.findViewById(R.id.plBtnRootPkgUseCurrent).setOnClickListener(view -> {
+            String pkg = SharedApkState.getCurrentPackageName();
+            if (pkg != null && !pkg.isEmpty()) plEtRootTargetPkg.setText(pkg);
+            else Toast.makeText(getContext(), "Select an app from Apps tab first", Toast.LENGTH_SHORT).show();
+        });
+        v.findViewById(R.id.plBtnCheckRootDump).setOnClickListener(view -> runCheckRootDumperStatus());
+        v.findViewById(R.id.plBtnRootDumpSo).setOnClickListener(view -> openRootRunningSoDumperPicker());
+        v.findViewById(R.id.plBtnRootDumpMeta).setOnClickListener(view -> runRootDumpUnityMetadata());
+        v.findViewById(R.id.plBtnRootRamScan).setOnClickListener(view -> openRootRamScanPrompt());
+        v.findViewById(R.id.plBtnLoadLastDump).setOnClickListener(view -> openLastDumpedSoInDumper());
         v.findViewById(R.id.plBtnLaunchFloat).setOnClickListener(view -> launchGameWithFloatingOverlay());
         // Tab 5: Data / Pak & Shizuku Listeners
         v.findViewById(R.id.plBtnGrantShizuku).setOnClickListener(view -> handleGrantShizukuClick());
@@ -983,7 +1000,7 @@ public class ProLabFragment extends Fragment {
                         fileName = lastDumpLibShort.replace(".so", "") + "_offsets.h";
                     } else {
                         StringBuilder sb = new StringBuilder();
-                        sb.append("=== Detor APK Tool v8.1 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
+                        sb.append("=== Detor APK Tool v8.2 Offset Dump: ").append(lastDumpLibShort).append(" ===\n\n");
                         for (Map.Entry<String, List<ElfArm64Patcher.CategorizedOffsetHit>> e : lastCategorizedDump.entrySet()) {
                             sb.append("## ").append(e.getKey()).append(" (").append(e.getValue().size()).append(")\n");
                             for (ElfArm64Patcher.CategorizedOffsetHit h : e.getValue()) {
@@ -1750,7 +1767,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[SafePatcher v8.1] Patching ONLY queued .so offsets...");
+        plTvConsole.setText("[SafePatcher v8.2] Patching ONLY queued .so offsets...");
 
         executor.execute(() -> {
             try {
@@ -1918,7 +1935,7 @@ public class ProLabFragment extends Fragment {
 
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[ModMenu Studio v8.1] Building Floating Mod Menu (" + menuTitle + ")...");
+        plTvConsole.setText("[ModMenu Studio v8.2] Building Floating Mod Menu (" + menuTitle + ")...");
 
         executor.execute(() -> {
             try {
@@ -1996,7 +2013,7 @@ public class ProLabFragment extends Fragment {
         boolean quickClone = plCbRamClone != null && plCbRamClone.isChecked();
         plProgress.setVisibility(View.VISIBLE);
         plLayoutOutput.setVisibility(View.GONE);
-        plTvConsole.setText("[RAM Lab v8.1] Injecting No-Root libdetormem.so RAM Scanner...");
+        plTvConsole.setText("[RAM Lab v8.2] Injecting No-Root libdetormem.so RAM Scanner...");
 
         executor.execute(() -> {
             try {
@@ -2122,7 +2139,7 @@ public class ProLabFragment extends Fragment {
     }
 
 
-    // ==================== v8.1 ULTRA: SVC #0 RAW SYSCALL SCANNER & FULL SECURITY AUDIT ====================
+    // ==================== v8.2 ULTRA: SVC #0 RAW SYSCALL SCANNER & FULL SECURITY AUDIT ====================
 
     private void showFullSecurityAuditDialog() {
         GameProtectionAnalyzer.AnalysisReport rep = SharedApkState.getLastProtectionReport();
@@ -2198,7 +2215,7 @@ public class ProLabFragment extends Fragment {
         });
     }
 
-    // ==================== v8.1 ULTRA: C++ NDK BYPASS / DOBBY HOOK GENERATOR ====================
+    // ==================== v8.2 ULTRA: C++ NDK BYPASS / DOBBY HOOK GENERATOR ====================
 
     private void openGenerateCppBypassDialog() {
         List<ElfArm64Patcher.NativePatchRule> q = SharedApkState.getNativePatchQueue();
@@ -2247,7 +2264,7 @@ public class ProLabFragment extends Fragment {
                 .show();
     }
 
-    // ==================== v8.1 ULTRA: TAB 5 SHIZUKU /ANDROID/DATA & .PAK/.LUA MANAGER ====================
+    // ==================== v8.2 ULTRA: TAB 5 SHIZUKU /ANDROID/DATA & .PAK/.LUA MANAGER ====================
 
     private void refreshShizukuStatusUi() {
         if (plTvShizukuStatus == null || getContext() == null) return;
@@ -2508,7 +2525,7 @@ public class ProLabFragment extends Fragment {
     }
 
 
-    // ==================== v8.1 ULTRA: TAB 6 PAK LAB (UE4 .PAK UNPACKER & REPACKER) ====================
+    // ==================== v8.2 ULTRA: TAB 6 PAK LAB (UE4 .PAK UNPACKER & REPACKER) ====================
 
     private void refreshPakLabUi() {
         if (plTvPakInfo == null) return;
@@ -2864,7 +2881,7 @@ public class ProLabFragment extends Fragment {
         });
     }
 
-    // ==================== v8.1 ULTRA: TAB 7 LUA LAB (DEOBFUSCATOR, BEAUTIFIER & EDITOR) ====================
+    // ==================== v8.2 ULTRA: TAB 7 LUA LAB (DEOBFUSCATOR, BEAUTIFIER & EDITOR) ====================
 
     private void openShizukuLuaInLuaLab(ShizukuDataManager.DirItem item) {
         plProgress.setVisibility(View.VISIBLE);
@@ -3089,6 +3106,318 @@ public class ProLabFragment extends Fragment {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+
+    // ==================== v8.2 ULTRA: FAST .SO STRINGS EXPLORER ====================
+
+    private void openStringsExplorerPrompt() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle koi APK ya dumped .so select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        EditText et = new EditText(requireContext());
+        et.setHint("Search string (e.g. GWorld, Health, http, libanogs, blank=all)");
+        et.setSingleLine(true);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("ARM64 .so Strings Explorer")
+                .setView(wrapInput(et))
+                .setPositiveButton("Search Strings", (d, w) -> {
+                    final String query = et.getText().toString().trim();
+                    plProgress.setVisibility(View.VISIBLE);
+                    appendConsole("[Strings] Searching .so strings for: \"" + query + "\"...");
+                    executor.execute(() -> {
+                        try {
+                            ElfArm64Patcher.NativeScanResult scan = SharedApkState.getLastNativeScan();
+                            if (scan == null) {
+                                scan = ElfArm64Patcher.scanNativeAndAssets(requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                                SharedApkState.setLastNativeScan(scan);
+                            }
+                            String lib = SharedApkState.getSelectedNativeLibPath();
+                            if (lib == null && !scan.arm64Libs.isEmpty()) {
+                                lib = scan.arm64Libs.get(0);
+                                SharedApkState.setSelectedNativeLibPath(lib);
+                            }
+                            if (lib == null) throw new Exception("No ARM64 .so found");
+                            byte[] so = ElfArm64Patcher.readEntryFromBundle(requireContext(), target, SharedApkState.getCurrentSplitFiles(), lib);
+                            List<ElfArm64Patcher.AsciiStringHit> hits = ElfArm64Patcher.searchAsciiStrings(so, query, 250);
+                            runOnUi(() -> {
+                                plProgress.setVisibility(View.GONE);
+                                if (hits.isEmpty()) {
+                                    Toast.makeText(getContext(), "No matching strings found", Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                String[] rows = new String[hits.size()];
+                                for (int i = 0; i < hits.size(); i++) rows[i] = hits.get(i).displayLine();
+                                new AlertDialog.Builder(requireContext())
+                                        .setTitle("Strings Found (" + hits.size() + ") — Tap For XREF / Copy")
+                                        .setItems(rows, (d2, idx) -> {
+                                            ElfArm64Patcher.AsciiStringHit h = hits.get(idx);
+                                            new AlertDialog.Builder(requireContext())
+                                                    .setTitle("0x" + Long.toHexString(h.fileOffset).toUpperCase(Locale.US))
+                                                    .setMessage(h.value)
+                                                    .setPositiveButton("Find ARM64 XREF", (d3, w3) -> runArm64XrefScan(h.value))
+                                                    .setNeutralButton("Copy String", (d3, w3) -> {
+                                                        try {
+                                                            ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                                                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DetorStr", h.value));
+                                                            Toast.makeText(getContext(), "Copied!", Toast.LENGTH_SHORT).show();
+                                                        } catch (Throwable ignored) {}
+                                                    })
+                                                    .setNegativeButton("Close", null)
+                                                    .show();
+                                        })
+                                        .setNegativeButton("Close", null)
+                                        .show();
+                            });
+                        } catch (OutOfMemoryError oom) {
+                            runOnUi(() -> {
+                                plProgress.setVisibility(View.GONE);
+                                Toast.makeText(getContext(), "Library too large for device RAM", Toast.LENGTH_LONG).show();
+                            });
+                        } catch (Exception e) {
+                            runOnUi(() -> {
+                                plProgress.setVisibility(View.GONE);
+                                Toast.makeText(getContext(), "Strings error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ==================== v8.2 ULTRA: VMOS / ROOT LIVE RUNTIME DUMPER ====================
+
+    private void syncRootTargetPkgIfEmpty() {
+        if (plEtRootTargetPkg == null) return;
+        String cur = plEtRootTargetPkg.getText().toString().trim();
+        String activePkg = SharedApkState.getCurrentPackageName();
+        if ((cur.isEmpty() || "com.pubg.imobile".equals(cur)) && activePkg != null && !activePkg.isEmpty()) {
+            plEtRootTargetPkg.setText(activePkg);
+        }
+    }
+
+    private String getRootTargetPkg() {
+        String p = plEtRootTargetPkg != null ? plEtRootTargetPkg.getText().toString().trim() : "";
+        if (p.isEmpty()) {
+            String cur = SharedApkState.getCurrentPackageName();
+            if (cur != null && !cur.isEmpty()) return cur;
+            return "com.pubg.imobile";
+        }
+        return p;
+    }
+
+    private void runCheckRootDumperStatus() {
+        plProgress.setVisibility(View.VISIBLE);
+        executor.execute(() -> {
+            String status = RootLiveDumperEngine.checkRootStatus(requireContext());
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                plTvRootDumpStatus.setText(status);
+                boolean ok = status.startsWith("VMOS / Root READY");
+                plTvRootDumpStatus.setTextColor(ContextCompat.getColor(requireContext(),
+                        ok ? R.color.accent_emerald : R.color.accent_amber));
+                appendConsole("[RootDump] " + status);
+                Toast.makeText(getContext(), ok ? "VMOS/Root Ready!" : "Root (su) not detected on this environment", Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void openRootRunningSoDumperPicker() {
+        final String pkg = getRootTargetPkg();
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[RootDump] Listing loaded .so libraries in running process: " + pkg);
+        executor.execute(() -> {
+            try {
+                List<RootLiveDumperEngine.LoadedLibInfo> libs = RootLiveDumperEngine.listRunningGameLibs(requireContext(), pkg);
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    if (libs.isEmpty()) {
+                        plTvRootDumpStatus.setText("No loaded game .so found for " + pkg + " (Launch game in VMOS first!)");
+                        Toast.makeText(getContext(), "Game running nahi hai ya Root (su) denied", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] rows = new String[libs.size()];
+                    for (int i = 0; i < libs.size(); i++) rows[i] = libs.get(i).displayLine();
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Live Loaded .so (" + pkg + ") — Tap To Dump")
+                            .setItems(rows, (d, idx) -> executeRootSoDump(pkg, libs.get(idx)))
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    plTvRootDumpStatus.setText("VMOS/Root error: " + e.getMessage());
+                    appendConsole("[RootDump ERR] " + e.getMessage());
+                    Toast.makeText(getContext(), e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void executeRootSoDump(String pkg, RootLiveDumperEngine.LoadedLibInfo lib) {
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[RootDump] Dumping " + lib.shortName + " (" + lib.baseHex + ") with ELF64 header fix...");
+        executor.execute(() -> {
+            RootLiveDumperEngine.DumpResult dr = RootLiveDumperEngine.dumpRunningSo(requireContext(), pkg, lib.shortName);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                if (dr.success && dr.savedFile != null) {
+                    lastDumpedSoFile = dr.savedFile;
+                    plTvRootDumpStatus.setText("DUMPED OK: " + dr.savedFile.getName()
+                            + " (" + FileHelper.formatSize(dr.savedFile.length()) + ")\n"
+                            + "Path: " + dr.savedFile.getAbsolutePath());
+                    plTvRootDumpStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent_emerald));
+                    appendConsole("[RootDump OK] " + dr.message);
+                    Toast.makeText(getContext(), "Dumped " + lib.shortName + "! Tap 'Open Last Dumped .so'", Toast.LENGTH_LONG).show();
+                } else {
+                    plTvRootDumpStatus.setText("Dump failed: " + dr.message);
+                    appendConsole("[RootDump FAIL] " + dr.message);
+                    Toast.makeText(getContext(), "Dump failed: " + dr.message, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void runRootDumpUnityMetadata() {
+        final String pkg = getRootTargetPkg();
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[RootDump] Scanning " + pkg + " RAM for decrypted Unity global-metadata.dat (0xFAB11BAF)...");
+        executor.execute(() -> {
+            RootLiveDumperEngine.DumpResult dr = RootLiveDumperEngine.dumpRunningUnityMetadata(requireContext(), pkg);
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                if (dr.success && dr.savedFile != null) {
+                    plTvRootDumpStatus.setText("UNITY META DUMPED OK!\nSaved: " + dr.savedFile.getAbsolutePath());
+                    plTvRootDumpStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent_emerald));
+                    appendConsole("[RootMeta OK] " + dr.message);
+                    Toast.makeText(getContext(), "Dumped Unity Metadata: " + dr.savedFile.getName(), Toast.LENGTH_LONG).show();
+                } else {
+                    plTvRootDumpStatus.setText("Meta dump failed: " + dr.message);
+                    appendConsole("[RootMeta FAIL] " + dr.message);
+                    Toast.makeText(getContext(), dr.message, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void openRootRamScanPrompt() {
+        final String pkg = getRootTargetPkg();
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 20, 48, 8);
+        EditText etType = new EditText(requireContext());
+        etType.setHint("Type: i32, flt, i64, dbl");
+        etType.setText("i32");
+        etType.setSingleLine(true);
+        EditText etVal = new EditText(requireContext());
+        etVal.setHint("Value to scan (e.g. 100)");
+        etVal.setSingleLine(true);
+        box.addView(etType);
+        box.addView(etVal);
+
+        new AlertDialog.Builder(requireContext())
+                .setTitle("External VMOS/Root RAM Scan (" + pkg + ")")
+                .setView(box)
+                .setPositiveButton("Scan RAM", (d, w) -> {
+                    String type = etType.getText().toString().trim().toLowerCase(Locale.US);
+                    String val = etVal.getText().toString().trim();
+                    if (val.isEmpty()) return;
+                    plProgress.setVisibility(View.VISIBLE);
+                    executor.execute(() -> {
+                        try {
+                            List<String> hits = RootLiveDumperEngine.externalRamScan(requireContext(), pkg, type, val);
+                            runOnUi(() -> {
+                                plProgress.setVisibility(View.GONE);
+                                if (hits.isEmpty()) {
+                                    Toast.makeText(getContext(), "No RAM matches found for " + val, Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                new AlertDialog.Builder(requireContext())
+                                        .setTitle("RAM Hits (" + hits.size() + ") — Tap To Write / Copy")
+                                        .setItems(hits.toArray(new String[0]), (d2, idx) -> {
+                                            String row = hits.get(idx);
+                                            String[] p = row.split("\\|");
+                                            if (p.length < 3) return;
+                                            promptRootRamWrite(pkg, p[0].trim(), type, p[1].trim(), p[2].trim());
+                                        })
+                                        .setNegativeButton("Close", null)
+                                        .show();
+                            });
+                        } catch (Exception e) {
+                            runOnUi(() -> {
+                                plProgress.setVisibility(View.GONE);
+                                Toast.makeText(getContext(), "RAM scan error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void promptRootRamWrite(String pkg, String addrHex, String type, String curVal, String modOff) {
+        EditText et = new EditText(requireContext());
+        et.setText(curVal);
+        et.setSingleLine(true);
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Edit Live RAM @ " + addrHex + " [" + modOff + "]")
+                .setView(wrapInput(et))
+                .setPositiveButton("Write Value", (d, w) -> {
+                    String nv = et.getText().toString().trim();
+                    if (nv.isEmpty()) return;
+                    executor.execute(() -> {
+                        try {
+                            boolean ok = RootLiveDumperEngine.externalRamWrite(requireContext(), pkg, addrHex, type, nv);
+                            runOnUi(() -> Toast.makeText(getContext(), ok ? ("Written " + nv + " @ " + addrHex) : "Write failed", Toast.LENGTH_SHORT).show());
+                        } catch (Exception e) {
+                            runOnUi(() -> Toast.makeText(getContext(), "Write err: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                        }
+                    });
+                })
+                .setNeutralButton("Copy Offset", (d, w) -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DetorOffset", modOff));
+                        Toast.makeText(getContext(), "Copied: " + modOff, Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) {}
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openLastDumpedSoInDumper() {
+        File f = lastDumpedSoFile;
+        if (f == null || !f.exists()) {
+            // Check Downloads/DetorAPKTool/LiveDumps/ for any previously dumped .so!
+            File dir = RootLiveDumperEngine.getLiveDumpsDir();
+            File[] files = dir.listFiles((d, name) -> name.toLowerCase(Locale.US).endsWith(".so"));
+            if (files == null || files.length == 0) {
+                Toast.makeText(getContext(), "Abhi koi dumped .so nahi mila — pehle 'Dump Live .so' ya 'Open Dumped .so' use karein", Toast.LENGTH_LONG).show();
+                return;
+            }
+            String[] names = new String[files.length];
+            for (int i = 0; i < files.length; i++) {
+                names[i] = files[i].getName() + " (" + FileHelper.formatSize(files[i].length()) + ")";
+            }
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("Open Dumped .so In Pro Lab Dumper")
+                    .setItems(names, (d, idx) -> loadStandaloneSoIntoProLab(files[idx]))
+                    .show();
+            return;
+        }
+        loadStandaloneSoIntoProLab(f);
+    }
+
+    private void loadStandaloneSoIntoProLab(File soFile) {
+        SharedApkState.setCurrentApk(soFile, soFile.getName());
+        refreshTargetAndAnalyze(true);
+        switchProLabTab(0);
+        runNativeSoScan();
+        Toast.makeText(getContext(), "Loaded dumped .so -> Pro Lab Dumper: " + soFile.getName(), Toast.LENGTH_LONG).show();
     }
 
     @Override

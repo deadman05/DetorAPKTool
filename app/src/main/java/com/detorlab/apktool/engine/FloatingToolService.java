@@ -33,6 +33,7 @@ import com.detorlab.apktool.MainActivity;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -192,7 +193,7 @@ public class FloatingToolService extends Service {
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("Detor Floating v6.0 • " + targetName);
+        tvTitle.setText("Detor Floating v8.2 • " + targetName);
         tvTitle.setTextColor(Color.parseColor("#10B981"));
         tvTitle.setTextSize(12.5f);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -228,10 +229,14 @@ public class FloatingToolService extends Service {
         LinearLayout calcRow = new LinearLayout(this);
         calcRow.setOrientation(LinearLayout.HORIZONTAL);
         calcRow.setPadding(0, dp(4), 0, dp(4));
-        Button btnCalc = makeBtn("Calc & Copy Offset", "#10B981");
-        Button btnRootMaps = makeBtn("Root .so Bases", "#A855F7");
-        calcRow.addView(btnCalc, new LinearLayout.LayoutParams(0, dp(32), 1.15f));
-        calcRow.addView(btnRootMaps, new LinearLayout.LayoutParams(0, dp(32), 1f));
+        Button btnCalc = makeBtn("Calc Offset", "#10B981");
+        Button btnRootMaps = makeBtn("Root Libs", "#A855F7");
+        Button btnRootDumpSo = makeBtn("Dump .so", "#F59E0B");
+        Button btnRootDumpMeta = makeBtn("Dump Meta", "#06B6D4");
+        calcRow.addView(btnCalc, new LinearLayout.LayoutParams(0, dp(30), 1f));
+        calcRow.addView(btnRootMaps, new LinearLayout.LayoutParams(0, dp(30), 0.95f));
+        calcRow.addView(btnRootDumpSo, new LinearLayout.LayoutParams(0, dp(30), 0.95f));
+        calcRow.addView(btnRootDumpMeta, new LinearLayout.LayoutParams(0, dp(30), 1f));
         card.addView(calcRow);
 
         // Quick ARM64 Hex Buttons
@@ -279,6 +284,46 @@ public class FloatingToolService extends Service {
             executor.execute(() -> {
                 String res = readRootModuleMaps(targetPkg);
                 tvOut.post(() -> tvOut.setText(res));
+            });
+        });
+
+        btnRootDumpSo.setOnClickListener(v -> {
+            String pkg = targetPkg.isEmpty() ? "com.pubg.imobile" : targetPkg;
+            tvOut.setText("Dumping primary .so from " + pkg + " via VMOS/Root...");
+            executor.execute(() -> {
+                try {
+                    List<RootLiveDumperEngine.LoadedLibInfo> libs = RootLiveDumperEngine.listRunningGameLibs(this, pkg);
+                    if (libs.isEmpty()) {
+                        tvOut.post(() -> tvOut.setText("No loaded game .so found for " + pkg + " (launch game first)"));
+                        return;
+                    }
+                    // Pick highest-priority game .so automatically
+                    RootLiveDumperEngine.LoadedLibInfo best = libs.get(0);
+                    int bestScore = -1;
+                    for (RootLiveDumperEngine.LoadedLibInfo li : libs) {
+                        int sc = ElfArm64Patcher.scoreGameLibrary(li.shortName, li.sizeBytes);
+                        if (sc > bestScore) { bestScore = sc; best = li; }
+                    }
+                    final String chosen = best.shortName;
+                    tvOut.post(() -> tvOut.setText("Dumping " + chosen + " (" + best.baseHex + ") with ELF64 fix..."));
+                    RootLiveDumperEngine.DumpResult dr = RootLiveDumperEngine.dumpRunningSo(this, pkg, chosen);
+                    tvOut.post(() -> tvOut.setText(dr.success
+                            ? ("SUCCESS! Dumped " + chosen + "\nSaved: " + dr.savedFile.getAbsolutePath())
+                            : ("Dump failed: " + dr.message)));
+                } catch (Throwable e) {
+                    tvOut.post(() -> tvOut.setText("VMOS/Root Dump Error: " + e.getMessage()));
+                }
+            });
+        });
+
+        btnRootDumpMeta.setOnClickListener(v -> {
+            String pkg = targetPkg.isEmpty() ? "com.pubg.imobile" : targetPkg;
+            tvOut.setText("Scanning " + pkg + " RAM for Unity global-metadata.dat...");
+            executor.execute(() -> {
+                RootLiveDumperEngine.DumpResult dr = RootLiveDumperEngine.dumpRunningUnityMetadata(this, pkg);
+                tvOut.post(() -> tvOut.setText(dr.success
+                        ? ("SUCCESS! Unity Metadata Dumped\nSaved: " + dr.savedFile.getAbsolutePath())
+                        : ("Meta Dump failed: " + dr.message)));
             });
         });
 
