@@ -14,6 +14,14 @@
 #include <unistd.h>
 #include <sys/uio.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+
+#ifndef __NR_process_vm_readv
+#define __NR_process_vm_readv 270
+#endif
+#ifndef __NR_process_vm_writev
+#define __NR_process_vm_writev 271
+#endif
 
 namespace {
 
@@ -102,7 +110,7 @@ std::vector<MapRegion> parseMaps(pid_t pid) {
 ssize_t readRemoteMem(pid_t pid, int memFd, uintptr_t addr, void* buf, size_t len) {
     struct iovec local_iov{ buf, len };
     struct iovec remote_iov{ reinterpret_cast<void*>(addr), len };
-    ssize_t n = process_vm_readv(pid, &local_iov, 1, &remote_iov, 1, 0);
+    ssize_t n = static_cast<ssize_t>(syscall(__NR_process_vm_readv, pid, &local_iov, 1UL, &remote_iov, 1UL, 0UL));
     if (n > 0) return n;
     if (memFd >= 0) {
         return pread64(memFd, buf, len, static_cast<off64_t>(addr));
@@ -113,7 +121,7 @@ ssize_t readRemoteMem(pid_t pid, int memFd, uintptr_t addr, void* buf, size_t le
 ssize_t writeRemoteMem(pid_t pid, int memFd, uintptr_t addr, const void* buf, size_t len) {
     struct iovec local_iov{ const_cast<void*>(buf), len };
     struct iovec remote_iov{ reinterpret_cast<void*>(addr), len };
-    ssize_t n = process_vm_writev(pid, &local_iov, 1, &remote_iov, 1, 0);
+    ssize_t n = static_cast<ssize_t>(syscall(__NR_process_vm_writev, pid, &local_iov, 1UL, &remote_iov, 1UL, 0UL));
     if (n > 0) return n;
     if (memFd >= 0) {
         return pwrite64(memFd, buf, len, static_cast<off64_t>(addr));
