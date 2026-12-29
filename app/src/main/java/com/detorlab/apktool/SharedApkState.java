@@ -2,6 +2,7 @@ package com.detorlab.apktool;
 
 import com.detorlab.apktool.engine.ElfArm64Patcher;
 import com.detorlab.apktool.engine.GameProtectionAnalyzer;
+import com.detorlab.apktool.engine.Ue4StaticOffsetFinder;
 import com.detorlab.apktool.engine.NativeAutoHookEngine;
 import com.detorlab.apktool.model.ScanReport;
 
@@ -31,6 +32,7 @@ public class SharedApkState {
     private static ElfArm64Patcher.NativeScanResult lastNativeScan = null;
     private static NativeAutoHookEngine.AutoScanReport lastAutoNativeReport = null;
     private static GameProtectionAnalyzer.AnalysisReport lastProtectionReport = null;
+    private static Ue4StaticOffsetFinder.Ue4ScanReport lastUe4Report = null;
     private static String modMenuTitle = "";
     private static String modMenuAuthor = "@DetorLab";
     private static String modMenuAccentHex = "#10B981";
@@ -56,6 +58,7 @@ public class SharedApkState {
             lastNativeScan = null;
             lastAutoNativeReport = null;
             lastProtectionReport = null;
+        lastUe4Report = null;
         }
     }
 
@@ -175,6 +178,8 @@ public class SharedApkState {
     public static void setLastAutoNativeReport(NativeAutoHookEngine.AutoScanReport rep) { lastAutoNativeReport = rep; }
 
     public static GameProtectionAnalyzer.AnalysisReport getLastProtectionReport() { return lastProtectionReport; }
+    public static Ue4StaticOffsetFinder.Ue4ScanReport getLastUe4Report() { return lastUe4Report; }
+    public static void setLastUe4Report(Ue4StaticOffsetFinder.Ue4ScanReport rep) { lastUe4Report = rep; }
     public static void setLastProtectionReport(GameProtectionAnalyzer.AnalysisReport rep) { lastProtectionReport = rep; }
 
     public static String getModMenuTitle() { return modMenuTitle; }

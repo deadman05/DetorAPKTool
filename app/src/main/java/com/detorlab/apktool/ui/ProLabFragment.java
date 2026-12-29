@@ -3468,7 +3468,7 @@ public class ProLabFragment extends Fragment {
             return;
         }
         plProgress.setVisibility(View.VISIBLE);
-        appendConsole("[UE4 Static Finder v8.3.2] .bss-Lock + UTF-16LE/ASCII + BL Getter scan starting...");
+        appendConsole("[UE4 Finder v8.4] Running .bss Hot-Ptr + Zero-String GNames (>>14&3FFF) + NativeTbl + UTF-16LE scan...");
 
         executor.execute(() -> {
             try {
@@ -3493,6 +3493,7 @@ public class ProLabFragment extends Fragment {
                 if (soBytes == null || soBytes.length < 4096) throw new Exception("Could not read " + chosenLib);
 
                 final Ue4StaticOffsetFinder.Ue4ScanReport rep = Ue4StaticOffsetFinder.analyze(chosenLib, soBytes);
+                SharedApkState.setLastUe4Report(rep);
                 final List<Ue4StaticOffsetFinder.Ue4OffsetCandidate> flat = new ArrayList<>();
                 for (List<Ue4StaticOffsetFinder.Ue4OffsetCandidate> grp : rep.grouped.values()) {
                     flat.addAll(grp);
@@ -3501,7 +3502,7 @@ public class ProLabFragment extends Fragment {
                 runOnUi(() -> {
                     plProgress.setVisibility(View.GONE);
                     String bssInfo = rep.strictBssMode ? String.format(Locale.US, " | .bss=0x%X-0x%X", rep.bssStartRva, rep.bssEndRva) : "";
-                    appendConsole("[UE4 Static Finder v8.3.2] Done: " + rep.totalFound() + " hits (ASCII=" + rep.asciiAnchorsMatched + ", UTF16=" + rep.utf16AnchorsMatched + ", XREFs=" + rep.totalXrefsFound + bssInfo + ") in " + chosenLib);
+                    appendConsole("[UE4 Finder v8.4] Done: " + rep.totalFound() + " hits (GNamesPat=" + rep.chunkPatternHits + ", NativeTbl=" + rep.nativeTableHits + ", HotBSS=" + rep.uniqueBssHotGlobals + ", XREFs=" + rep.totalXrefsFound + bssInfo + ") in " + chosenLib);
                     if (flat.isEmpty()) {
                         Toast.makeText(getContext(), "No static UE4 globals found in " + chosenLib, Toast.LENGTH_LONG).show();
                         return;
@@ -3541,12 +3542,15 @@ public class ProLabFragment extends Fragment {
                                     Toast.makeText(getContext(), "Copied UE4Offsets.h to clipboard!", Toast.LENGTH_LONG).show();
                                 } catch (Throwable ignored) {}
                             })
-                            .setNeutralButton("Save .h File", (d, w) -> {
+                            .setNeutralButton("Save .h + .cpp", (d, w) -> {
                                 try {
                                     String hdr = rep.toCppHeader();
-                                    String saved = FileHelper.saveTextToDownloads(requireContext(), hdr, "UE4Offsets_v832.h", "Dumps");
-                                    appendConsole("[UE4 Static Finder] Saved header: " + saved);
-                                    Toast.makeText(getContext(), "Saved: " + saved, Toast.LENGTH_LONG).show();
+                                    String shortLib = chosenLib.contains("/") ? chosenLib.substring(chosenLib.lastIndexOf('/') + 1) : chosenLib;
+                                    String cpp = BypassCodeGenerator.generateUe4ModStarterCpp(shortLib, SharedApkState.getModMenuAuthor(), rep);
+                                    String s1 = FileHelper.saveTextToDownloads(requireContext(), hdr, "UE4Offsets_v84.h", "CppProjects");
+                                    FileHelper.saveTextToDownloads(requireContext(), cpp, "detor_ue4_mod_starter.cpp", "CppProjects");
+                                    appendConsole("[UE4 Finder v8.4] Saved UE4Offsets_v84.h + detor_ue4_mod_starter.cpp in Downloads/DetorAPKTool/CppProjects/");
+                                    Toast.makeText(getContext(), "Saved .h + C++ Starter: " + s1, Toast.LENGTH_LONG).show();
                                 } catch (Throwable e) {
                                     Toast.makeText(getContext(), "Save error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                                 }
