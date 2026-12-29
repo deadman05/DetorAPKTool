@@ -1063,12 +1063,38 @@ public class ElfArm64Patcher {
 
     public static boolean isNoiseString(String s) {
         if (s != null) {
-            if (s.contains("icu_53") || s.contains("icu_5") || s.contains("5physx") || s.contains("PxVehicle")
+            if (s.contains("icu_53") || s.contains("icu_5") || s.endsWith("_53")
+                    || s.contains("5physx") || s.contains("PxVehicle") || s.contains("PxCloth")
+                    || s.contains("PxRigidBody") || s.contains("physx3_debugger")
+                    || s.startsWith("FT_") || s.startsWith("TT_") || s.startsWith("ZSTD_")
+                    || s.startsWith("EC_POINT_") || s.startsWith("ec_GF") || s.startsWith("EC_KEY_")
+                    || s.startsWith("SHA_") || s.startsWith("SHA1_") || s.startsWith("SHA256_")
+                    || s.startsWith("SHA384_") || s.startsWith("SHA512_")
+                    || s.startsWith("MD4_") || s.startsWith("MD5_") || s.startsWith("RIPEMD160_")
+                    || s.startsWith("PEM_") || s.startsWith("SSL_") || s.startsWith("EVP_")
+                    || s.startsWith("ASN1_") || s.startsWith("OCSP_") || s.startsWith("PKCS7_")
+                    || s.startsWith("X509_") || s.startsWith("dtls1_")
+                    || s.startsWith("i2d_") || s.startsWith("d2i_")
                     || s.startsWith("Curl_") || s.startsWith("png_") || s.startsWith("hb_")
-                    || s.startsWith("OCSP_") || s.startsWith("PKCS7_") || s.startsWith("X509_")
-                    || s.startsWith("SHA512_") || s.startsWith("dtls1_") || s.startsWith("EC_KEY_")
+                    || s.contains("hb_font") || s.contains("hb_glyph")
                     || s.contains("vraudio") || s.startsWith("pffft_") || s.startsWith("umtx_")
-                    || s.startsWith("ucnv_") || s.startsWith("uprv_")) {
+                    || s.startsWith("ucnv_") || s.startsWith("uprv_")
+                    || s.startsWith("unorm2_") || s.startsWith("udata_") || s.startsWith("ucol_")
+                    || s.contains("_ZN3ion") || s.contains("MediaPlayer14")
+                    || s.contains("HeadsetReceiver") || s.contains("CurrencyMap")
+                    || s.contains("CurrencyPlurals") || s.contains("CurrencyMeta")
+                    || s.contains("CurrencyUnitPatterns") || s.contains("currencyNumericCodes")
+                    || s.contains("TableView.Header") || s.contains("Common/ColumnHeader")
+                    || s.contains("Common/LastColumnHeader") || s.contains("Common/HeaderSplitter")
+                    || s.contains("Common/TableViewHeader") || s.contains("EditableText.Composition")
+                    || s.equals("SHeadingBlock") || s.equals("STableColumnHeader")
+                    || s.equals("ToolBar.Heading") || s.equals("Menu.Heading")
+                    || s.equals("Header.Pre") || s.equals("Header.Post")
+                    || s.equals("compute_allocation") || s.equals("spreading_decision")
+                    || s.startsWith("engine_unlocked_") || s.contains("Content-Disposition:")
+                    || s.contains("%%ParentIsRoot") || s.contains("tailoring not supported")
+                    || s.contains("tailored string") || s.contains("Insufficient storage")
+                    || s.contains("computeMassAndInertia")) {
                 return true;
             }
         }

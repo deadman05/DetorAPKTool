@@ -3468,7 +3468,7 @@ public class ProLabFragment extends Fragment {
             return;
         }
         plProgress.setVisibility(View.VISIBLE);
-        appendConsole("[UE4 Static Finder] Parsing ELF64 PT_LOAD & decoding ARM64 ADRP+ADD/LDR pairs (No VM needed)...");
+        appendConsole("[UE4 Static Finder v8.3.1] Scanning UTF-16LE (TCHAR) + ASCII anchors & decoding ARM64 ADRP+ADD/LDR...");
 
         executor.execute(() -> {
             try {
@@ -3500,7 +3500,7 @@ public class ProLabFragment extends Fragment {
 
                 runOnUi(() -> {
                     plProgress.setVisibility(View.GONE);
-                    appendConsole("[UE4 Static Finder] Done: " + rep.totalFound() + " candidates in " + chosenLib + " (" + rep.ptLoadCount + " PT_LOAD segs)");
+                    appendConsole("[UE4 Static Finder v8.3.1] Done: " + rep.totalFound() + " hits (ASCII=" + rep.asciiAnchorsMatched + ", UTF16=" + rep.utf16AnchorsMatched + ", XREFs=" + rep.totalXrefsFound + ") in " + chosenLib);
                     if (flat.isEmpty()) {
                         Toast.makeText(getContext(), "No static UE4 globals found in " + chosenLib, Toast.LENGTH_LONG).show();
                         return;
