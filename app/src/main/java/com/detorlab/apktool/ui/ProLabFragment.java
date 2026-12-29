@@ -517,11 +517,7 @@ public class ProLabFragment extends Fragment {
 
         // Tab 4: RAM Lab Listeners
         v.findViewById(R.id.plBtnInjectRamOnly).setOnClickListener(view -> buildRamScannerOnlyApk());
-        v.findViewById(R.id.plBtnRootPkgUseCurrent).setOnClickListener(view -> {
-            String pkg = SharedApkState.getCurrentPackageName();
-            if (pkg != null && !pkg.isEmpty()) plEtRootTargetPkg.setText(pkg);
-            else Toast.makeText(getContext(), "Select an app from Apps tab first", Toast.LENGTH_SHORT).show();
-        });
+        v.findViewById(R.id.plBtnRootPkgUseCurrent).setOnClickListener(view -> openLiveRunningProcessPicker());
         v.findViewById(R.id.plBtnCheckRootDump).setOnClickListener(view -> runCheckRootDumperStatus());
         v.findViewById(R.id.plBtnRootDumpSo).setOnClickListener(view -> openRootRunningSoDumperPicker());
         v.findViewById(R.id.plBtnRootDumpMeta).setOnClickListener(view -> runRootDumpUnityMetadata());
@@ -3216,11 +3212,11 @@ public class ProLabFragment extends Fragment {
             runOnUi(() -> {
                 plProgress.setVisibility(View.GONE);
                 plTvRootDumpStatus.setText(status);
-                boolean ok = status.startsWith("VMOS / Root READY");
+                boolean ok = status.startsWith("VMOS / Root READY") || status.startsWith("Virtual Space Same-UID READY");
                 plTvRootDumpStatus.setTextColor(ContextCompat.getColor(requireContext(),
                         ok ? R.color.accent_emerald : R.color.accent_amber));
-                appendConsole("[RootDump] " + status);
-                Toast.makeText(getContext(), ok ? "VMOS/Root Ready!" : "Root (su) not detected on this environment", Toast.LENGTH_LONG).show();
+                appendConsole("[LiveDump] " + status);
+                Toast.makeText(getContext(), ok ? "Live Dumper Ready!" : "Engine Ready — Launch target game inside same Virtual Space / VMOS", Toast.LENGTH_LONG).show();
             });
         });
     }
@@ -3389,23 +3385,63 @@ public class ProLabFragment extends Fragment {
                 .show();
     }
 
+    private void openLiveRunningProcessPicker() {
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[LiveDump] Scanning running Same-UID / Root processes...");
+        executor.execute(() -> {
+            List<RootLiveDumperEngine.RunningProcInfo> procs = RootLiveDumperEngine.listRunningProcesses(requireContext());
+            runOnUi(() -> {
+                plProgress.setVisibility(View.GONE);
+                List<String> labels = new ArrayList<>();
+                List<String> values = new ArrayList<>();
+                String activePkg = SharedApkState.getCurrentPackageName();
+                if (activePkg != null && !activePkg.isEmpty()) {
+                    labels.add("Use Selected App: " + activePkg);
+                    values.add(activePkg);
+                }
+                for (RootLiveDumperEngine.RunningProcInfo rp : procs) {
+                    labels.add(rp.displayLine());
+                    values.add(String.valueOf(rp.pid));
+                }
+                if (labels.isEmpty()) {
+                    plTvRootDumpStatus.setText("No running target process visible yet. Virtual Space mein Detor Tool + Target Game dono clone karke game launch karein.");
+                    Toast.makeText(getContext(), "Koi running game process nahi mila — pehle game open karein", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Select Running Process (" + procs.size() + " live)")
+                        .setItems(labels.toArray(new String[0]), (d, idx) -> {
+                            String picked = values.get(idx);
+                            plEtRootTargetPkg.setText(picked);
+                            plTvRootDumpStatus.setText("Selected Target: " + labels.get(idx) + "\nAb 'Dump Live .so' ya 'Live RAM Scan' tap karein.");
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            });
+        });
+    }
+
     private void openLastDumpedSoInDumper() {
         File f = lastDumpedSoFile;
         if (f == null || !f.exists()) {
-            // Check Downloads/DetorAPKTool/LiveDumps/ for any previously dumped .so!
-            File dir = RootLiveDumperEngine.getLiveDumpsDir();
-            File[] files = dir.listFiles((d, name) -> name.toLowerCase(Locale.US).endsWith(".so"));
-            if (files == null || files.length == 0) {
+            List<File> found = new ArrayList<>();
+            for (File dir : RootLiveDumperEngine.getAllDumpDirs(requireContext())) {
+                File[] arr = dir.listFiles((d, name) -> name.toLowerCase(Locale.US).endsWith(".so"));
+                if (arr != null) {
+                    for (File item : arr) found.add(item);
+                }
+            }
+            if (found.isEmpty()) {
                 Toast.makeText(getContext(), "Abhi koi dumped .so nahi mila — pehle 'Dump Live .so' ya 'Open Dumped .so' use karein", Toast.LENGTH_LONG).show();
                 return;
             }
-            String[] names = new String[files.length];
-            for (int i = 0; i < files.length; i++) {
-                names[i] = files[i].getName() + " (" + FileHelper.formatSize(files[i].length()) + ")";
+            String[] names = new String[found.size()];
+            for (int i = 0; i < found.size(); i++) {
+                names[i] = found.get(i).getName() + " (" + FileHelper.formatSize(found.get(i).length()) + ")";
             }
             new AlertDialog.Builder(requireContext())
                     .setTitle("Open Dumped .so In Pro Lab Dumper")
-                    .setItems(names, (d, idx) -> loadStandaloneSoIntoProLab(files[idx]))
+                    .setItems(names, (d, idx) -> loadStandaloneSoIntoProLab(found.get(idx)))
                     .show();
             return;
         }

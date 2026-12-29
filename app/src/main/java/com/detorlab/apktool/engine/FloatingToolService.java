@@ -193,7 +193,7 @@ public class FloatingToolService extends Service {
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("Detor Floating v8.2 • " + targetName);
+        tvTitle.setText("Detor Floating v8.2.1 • " + targetName);
         tvTitle.setTextColor(Color.parseColor("#10B981"));
         tvTitle.setTextSize(12.5f);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -230,7 +230,7 @@ public class FloatingToolService extends Service {
         calcRow.setOrientation(LinearLayout.HORIZONTAL);
         calcRow.setPadding(0, dp(4), 0, dp(4));
         Button btnCalc = makeBtn("Calc Offset", "#10B981");
-        Button btnRootMaps = makeBtn("Root Libs", "#A855F7");
+        Button btnRootMaps = makeBtn("Live Libs", "#A855F7");
         Button btnRootDumpSo = makeBtn("Dump .so", "#F59E0B");
         Button btnRootDumpMeta = makeBtn("Dump Meta", "#06B6D4");
         calcRow.addView(btnCalc, new LinearLayout.LayoutParams(0, dp(30), 1f));
@@ -280,16 +280,30 @@ public class FloatingToolService extends Service {
         });
 
         btnRootMaps.setOnClickListener(v -> {
-            tvOut.setText("Checking Root (su) & /proc/<pid>/maps...");
+            String pkg = targetPkg.isEmpty() ? "com.tencent.iglite" : targetPkg;
+            tvOut.setText("Reading live .so bases (Root / Virtual Space Same-UID)...");
             executor.execute(() -> {
-                String res = readRootModuleMaps(targetPkg);
+                try {
+                    List<RootLiveDumperEngine.LoadedLibInfo> libs = RootLiveDumperEngine.listRunningGameLibs(this, pkg);
+                    if (!libs.isEmpty()) {
+                        StringBuilder sb = new StringBuilder("Loaded .so (" + pkg + "):\n");
+                        int max = Math.min(libs.size(), 15);
+                        for (int i = 0; i < max; i++) {
+                            sb.append(libs.get(i).displayLine()).append("\n");
+                        }
+                        final String text = sb.toString().trim();
+                        tvOut.post(() -> tvOut.setText(text));
+                        return;
+                    }
+                } catch (Throwable ignored) {}
+                String res = readRootModuleMaps(pkg);
                 tvOut.post(() -> tvOut.setText(res));
             });
         });
 
         btnRootDumpSo.setOnClickListener(v -> {
-            String pkg = targetPkg.isEmpty() ? "com.pubg.imobile" : targetPkg;
-            tvOut.setText("Dumping primary .so from " + pkg + " via VMOS/Root...");
+            String pkg = targetPkg.isEmpty() ? "com.tencent.iglite" : targetPkg;
+            tvOut.setText("Dumping primary .so from " + pkg + " (Root / Virtual Space)...");
             executor.execute(() -> {
                 try {
                     List<RootLiveDumperEngine.LoadedLibInfo> libs = RootLiveDumperEngine.listRunningGameLibs(this, pkg);

@@ -52,31 +52,14 @@ bool isSystemPath(const std::string& p) {
         || p.find("/product/") == 0 || p.find("/system_ext/") == 0;
 }
 
-pid_t findPidByPackage(const std::string& pkg) {
-    if (pkg.empty()) return -1;
-    // Allow direct numeric PID too
-    bool allDigits = true;
-    for (char c : pkg) if (c < '0' || c > '9') { allDigits = false; break; }
-    if (allDigits) return static_cast<pid_t>(std::atoi(pkg.c_str()));
-
-    DIR* dir = opendir("/proc");
-    if (!dir) return -1;
-    pid_t found = -1;
-    struct dirent* ent;
-    while ((ent = readdir(dir)) != nullptr) {
-        if (ent->d_name[0] < '0' || ent->d_name[0] > '9') continue;
-        std::string cmdPath = std::string("/proc/") + ent->d_name + "/cmdline";
-        std::ifstream f(cmdPath.c_str(), std::ios::binary);
-        if (!f.is_open()) continue;
-        std::string cmd;
-        std::getline(f, cmd, '\0');
-        if (cmd == pkg) {
-            found = static_cast<pid_t>(std::atoi(ent->d_name));
-            break;
-        }
-    }
-    closedir(dir);
-    return found;
+std::string readProcCmdline(pid_t pid) {
+    char pbuf[64];
+    std::snprintf(pbuf, sizeof(pbuf), "/proc/%d/cmdline", static_cast<int>(pid));
+    std::ifstream f(pbuf, std::ios::binary);
+    if (!f.is_open()) return "";
+    std::string cmd;
+    std::getline(f, cmd, '\0');
+    return cmd;
 }
 
 std::vector<MapRegion> parseMaps(pid_t pid) {
@@ -107,28 +90,6 @@ std::vector<MapRegion> parseMaps(pid_t pid) {
     return out;
 }
 
-ssize_t readRemoteMem(pid_t pid, int memFd, uintptr_t addr, void* buf, size_t len) {
-    struct iovec local_iov{ buf, len };
-    struct iovec remote_iov{ reinterpret_cast<void*>(addr), len };
-    ssize_t n = static_cast<ssize_t>(syscall(__NR_process_vm_readv, pid, &local_iov, 1UL, &remote_iov, 1UL, 0UL));
-    if (n > 0) return n;
-    if (memFd >= 0) {
-        return pread64(memFd, buf, len, static_cast<off64_t>(addr));
-    }
-    return -1;
-}
-
-ssize_t writeRemoteMem(pid_t pid, int memFd, uintptr_t addr, const void* buf, size_t len) {
-    struct iovec local_iov{ const_cast<void*>(buf), len };
-    struct iovec remote_iov{ reinterpret_cast<void*>(addr), len };
-    ssize_t n = static_cast<ssize_t>(syscall(__NR_process_vm_writev, pid, &local_iov, 1UL, &remote_iov, 1UL, 0UL));
-    if (n > 0) return n;
-    if (memFd >= 0) {
-        return pwrite64(memFd, buf, len, static_cast<off64_t>(addr));
-    }
-    return -1;
-}
-
 std::vector<LibSpan> collectAppLibs(const std::vector<MapRegion>& maps) {
     std::map<std::string, LibSpan> byPath;
     for (const auto& m : maps) {
@@ -156,6 +117,99 @@ std::vector<LibSpan> collectAppLibs(const std::vector<MapRegion>& maps) {
     return list;
 }
 
+std::string pickTopLibName(const std::vector<LibSpan>& libs) {
+    if (libs.empty()) return "none";
+    static const char* priority[] = {
+        "libUE4.so", "libil2cpp.so", "libanogs.so", "libgame.so",
+        "libUnreal.so", "libunity.so", "libgodot_android.so", "libmain.so"
+    };
+    for (const char* p : priority) {
+        for (const auto& l : libs) {
+            if (l.shortName == p) return l.shortName;
+        }
+    }
+    return libs[0].shortName;
+}
+
+bool procMapsContain(pid_t pid, const std::string& needle) {
+    char pbuf[64];
+    std::snprintf(pbuf, sizeof(pbuf), "/proc/%d/maps", static_cast<int>(pid));
+    std::ifstream f(pbuf);
+    if (!f.is_open()) return false;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.find(needle) != std::string::npos) return true;
+    }
+    return false;
+}
+
+pid_t findPidByPackage(const std::string& pkg) {
+    if (pkg.empty()) return -1;
+    // 1. Direct numeric PID
+    bool allDigits = true;
+    for (char c : pkg) if (c < '0' || c > '9') { allDigits = false; break; }
+    if (allDigits) return static_cast<pid_t>(std::atoi(pkg.c_str()));
+
+    pid_t selfPid = getpid();
+    pid_t parentPid = getppid();
+
+    DIR* dir = opendir("/proc");
+    if (!dir) return -1;
+
+    pid_t exactPid = -1;
+    pid_t subPid = -1;
+    pid_t mapsPid = -1;
+    struct dirent* ent;
+    while ((ent = readdir(dir)) != nullptr) {
+        if (ent->d_name[0] < '0' || ent->d_name[0] > '9') continue;
+        pid_t pid = static_cast<pid_t>(std::atoi(ent->d_name));
+        if (pid <= 1 || pid == selfPid || pid == parentPid) continue;
+
+        std::string cmd = readProcCmdline(pid);
+        if (cmd.empty()) continue;
+        if (cmd.find("detor_rootdump") != std::string::npos) continue;
+
+        if (cmd == pkg) {
+            exactPid = pid;
+            break;
+        }
+        if (subPid < 0 && cmd.find(pkg) != std::string::npos) {
+            subPid = pid;
+        }
+        // Virtual Space fallback: cmdline may be com.dualspace:p0 while maps has /com.tencent.iglite/
+        if (mapsPid < 0 && procMapsContain(pid, pkg)) {
+            mapsPid = pid;
+        }
+    }
+    closedir(dir);
+
+    if (exactPid > 0) return exactPid;
+    if (subPid > 0) return subPid;
+    return mapsPid;
+}
+
+ssize_t readRemoteMem(pid_t pid, int memFd, uintptr_t addr, void* buf, size_t len) {
+    struct iovec local_iov{ buf, len };
+    struct iovec remote_iov{ reinterpret_cast<void*>(addr), len };
+    ssize_t n = static_cast<ssize_t>(syscall(__NR_process_vm_readv, pid, &local_iov, 1UL, &remote_iov, 1UL, 0UL));
+    if (n > 0) return n;
+    if (memFd >= 0) {
+        return pread64(memFd, buf, len, static_cast<off64_t>(addr));
+    }
+    return -1;
+}
+
+ssize_t writeRemoteMem(pid_t pid, int memFd, uintptr_t addr, const void* buf, size_t len) {
+    struct iovec local_iov{ const_cast<void*>(buf), len };
+    struct iovec remote_iov{ reinterpret_cast<void*>(addr), len };
+    ssize_t n = static_cast<ssize_t>(syscall(__NR_process_vm_writev, pid, &local_iov, 1UL, &remote_iov, 1UL, 0UL));
+    if (n > 0) return n;
+    if (memFd >= 0) {
+        return pwrite64(memFd, buf, len, static_cast<off64_t>(addr));
+    }
+    return -1;
+}
+
 // Fixes ELF64 Program Headers in a memory-dumped .so so p_offset matches memory layout & strips broken section table
 void fixDumpedElf64Header(std::vector<uint8_t>& buf) {
     if (buf.size() < 64) return;
@@ -168,7 +222,6 @@ void fixDumpedElf64Header(std::vector<uint8_t>& buf) {
     std::memcpy(&ePhentsize, buf.data() + 54, 2);
     std::memcpy(&ePhnum, buf.data() + 56, 2);
 
-    // Clear broken section headers (memory dumps don't map non-LOAD section tables)
     uint64_t zero64 = 0;
     uint16_t zero16 = 0;
     std::memcpy(buf.data() + 40, &zero64, 8); // e_shoff = 0
@@ -211,13 +264,73 @@ void fixDumpedElf64Header(std::vector<uint8_t>& buf) {
     }
 }
 
+struct ProcEntry {
+    pid_t pid;
+    std::string cmdline;
+    std::string topLib;
+    size_t libCount;
+};
+
+int cmdProcs() {
+    pid_t selfPid = getpid();
+    pid_t parentPid = getppid();
+    DIR* dir = opendir("/proc");
+    if (!dir) {
+        std::printf("ERR|Cannot open /proc\n");
+        return 1;
+    }
+    std::vector<ProcEntry> list;
+    struct dirent* ent;
+    while ((ent = readdir(dir)) != nullptr) {
+        if (ent->d_name[0] < '0' || ent->d_name[0] > '9') continue;
+        pid_t pid = static_cast<pid_t>(std::atoi(ent->d_name));
+        if (pid <= 1 || pid == selfPid || pid == parentPid) continue;
+
+        std::string cmd = readProcCmdline(pid);
+        if (cmd.empty()) continue;
+        if (cmd.find("detor_rootdump") != std::string::npos) continue;
+        if (cmd.find("com.detorlab.apktool") != std::string::npos) continue;
+
+        auto maps = parseMaps(pid);
+        if (maps.empty()) continue; // Not readable by our UID
+        auto libs = collectAppLibs(maps);
+        if (getuid() == 0 && libs.empty()) continue; // Under Root, filter out kernel/system daemons with 0 app .so libs
+
+        ProcEntry pe;
+        pe.pid = pid;
+        pe.cmdline = cmd;
+        pe.topLib = pickTopLibName(libs);
+        pe.libCount = libs.size();
+        list.push_back(pe);
+    }
+    closedir(dir);
+
+    std::sort(list.begin(), list.end(), [](const ProcEntry& a, const ProcEntry& b) {
+        return a.libCount > b.libCount;
+    });
+
+    for (const auto& pe : list) {
+        std::printf("PROC|%d|%s|%s|%zu\n",
+                    static_cast<int>(pe.pid),
+                    pe.cmdline.c_str(),
+                    pe.topLib.c_str(),
+                    pe.libCount);
+    }
+    std::printf("DONE|%zu\n", list.size());
+    return 0;
+}
+
 int cmdLibs(const std::string& pkg) {
     pid_t pid = findPidByPackage(pkg);
     if (pid <= 0) {
-        std::printf("ERR|Game process not running: %s\n", pkg.c_str());
+        std::printf("ERR|Game process not running or hidden from UID %d: %s\n", static_cast<int>(getuid()), pkg.c_str());
         return 1;
     }
     auto maps = parseMaps(pid);
+    if (maps.empty()) {
+        std::printf("ERR|Cannot read /proc/%d/maps (different UID or blocked)\n", static_cast<int>(pid));
+        return 1;
+    }
     auto libs = collectAppLibs(maps);
     std::printf("PID|%d\n", static_cast<int>(pid));
     for (const auto& l : libs) {
@@ -267,7 +380,6 @@ int cmdDumpSo(const std::string& pkg, const std::string& libQuery, const std::st
     std::vector<uint8_t> dumpBuf(totalSize, 0);
     size_t bytesReadTotal = 0;
 
-    // Read every readable mapped page belonging to this span (including anonymous .bss pages inside the span!)
     for (const auto& m : maps) {
         if (!m.r) continue;
         if (m.end <= target.base || m.start >= target.end) continue;
@@ -327,7 +439,6 @@ int cmdDumpMeta(const std::string& pkg, const std::string& outPath) {
         size_t regSz = static_cast<size_t>(m.end - m.start);
         if (regSz < 4096 || regSz > 128UL * 1024UL * 1024UL) continue;
 
-        // Check page starts first (fast!) for IL2CPP magic 0xFAB11BAF
         for (uintptr_t page = m.start; page < m.end; page += 4096) {
             ssize_t n = readRemoteMem(pid, memFd, page, pageBuf.data(), 64);
             if (n < 64) continue;
@@ -336,7 +447,6 @@ int cmdDumpMeta(const std::string& pkg, const std::string& outPath) {
             std::memcpy(&magic, pageBuf.data(), 4);
             std::memcpy(&ver, pageBuf.data() + 4, 4);
             if (magic == 0xFAB11BAFU && ver >= 20 && ver <= 35) {
-                // Validate header table offsets to determine metadata total size
                 int32_t maxEnd = 0;
                 uint8_t hdr[256] = {0};
                 if (readRemoteMem(pid, memFd, page, hdr, sizeof(hdr)) >= 200) {
@@ -390,7 +500,7 @@ int parseTypeStr(const std::string& ts) {
     if (ts == "flt" || ts == "float" || ts == "1") return 1;
     if (ts == "i64" || ts == "2") return 2;
     if (ts == "dbl" || ts == "double" || ts == "3") return 3;
-    return 0; // i32
+    return 0;
 }
 
 bool parseVal(int type, const std::string& valStr, uint64_t& rawOut) {
@@ -501,14 +611,18 @@ int cmdWrite(const std::string& pkg, const std::string& addrHex, const std::stri
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("ERR|Usage: detor_rootdump <check|libs|dumpso|dumpmeta|scan|write> ...\n");
+        std::printf("ERR|Usage: detor_rootdump <check|procs|libs|dumpso|dumpmeta|scan|write> ...\n");
         return 1;
     }
     std::string cmd = argv[1];
     if (cmd == "check") {
-        std::printf("OK|UID=%d|PID=%d\n", static_cast<int>(getuid()), static_cast<int>(getpid()));
+        uid_t u = getuid();
+        std::printf("OK|UID=%d|PID=%d|MODE=%s\n",
+                    static_cast<int>(u), static_cast<int>(getpid()),
+                    (u == 0) ? "ROOT" : "SAME_UID");
         return 0;
     }
+    if (cmd == "procs") return cmdProcs();
     if (cmd == "libs" && argc >= 3) return cmdLibs(argv[2]);
     if (cmd == "dumpso" && argc >= 5) return cmdDumpSo(argv[2], argv[3], argv[4]);
     if (cmd == "dumpmeta" && argc >= 4) return cmdDumpMeta(argv[2], argv[3]);

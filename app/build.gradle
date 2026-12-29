@@ -10,8 +10,8 @@ android {
         applicationId "com.detorlab.apktool"
         minSdk 26
         targetSdk 34
-        versionCode 26
-        versionName "8.2.0"
+        versionCode 27
+        versionName "8.2.1"
     }
 
     signingConfigs {
@@ -53,6 +53,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += [
                 'META-INF/DEPENDENCIES',

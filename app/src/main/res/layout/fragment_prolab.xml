@@ -918,7 +918,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="VMOS / Root Live Runtime Dumper (Zero-Repack)"
+                        android:text="Live Runtime Dumper (Virtual Space Same-UID + Root)"
                         android:textColor="@color/accent_amber"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -931,7 +931,7 @@
                         android:padding="8dp"
                         android:background="@drawable/bg_terminal"
                         android:fontFamily="monospace"
-                        android:text="VMOS (64-bit Root ON) / Rooted phone par original running game se decrypted .so (ELF64 fix), Unity global-metadata.dat aur live RAM scan karein."
+                        android:text="Virtual Space (bina Root / Same-UID) ya VMOS/Root mein running game se decrypted .so (ELF64 fix), Unity global-metadata.dat aur live RAM scan karein."
                         android:textColor="@color/accent_cyan"
                         android:textSize="10sp" />
 
@@ -948,7 +948,7 @@
                             android:layout_weight="1.5"
                             android:paddingHorizontal="10dp"
                             android:background="@drawable/bg_terminal"
-                            android:hint="Package (e.g. com.pubg.imobile)"
+                            android:hint="Package or PID (e.g. com.tencent.iglite)"
                             android:text="com.pubg.imobile"
                             android:fontFamily="monospace"
                             android:textColor="@color/text_primary"
@@ -963,7 +963,7 @@
                             android:layout_height="38dp"
                             android:layout_weight="0.7"
                             android:layout_marginStart="6dp"
-                            android:text="Target"
+                            android:text="Pick PID"
                             android:textSize="10sp"
                             android:textColor="@color/accent_emerald"
                             app:strokeColor="@color/accent_emerald"
@@ -982,7 +982,7 @@
                             android:layout_width="0dp"
                             android:layout_height="38dp"
                             android:layout_weight="0.9"
-                            android:text="Check Root"
+                            android:text="Check Mode"
                             android:textSize="10sp"
                             android:textColor="@color/accent_cyan"
                             app:strokeColor="@color/accent_cyan"
@@ -1027,7 +1027,7 @@
                             android:layout_height="38dp"
                             android:layout_weight="1"
                             android:layout_marginStart="6dp"
-                            android:text="Root RAM Scan"
+                            android:text="Live RAM Scan"
                             android:textSize="10sp"
                             android:textColor="@color/accent_emerald"
                             app:strokeColor="@color/accent_emerald"
@@ -2031,7 +2031,7 @@
                 android:padding="10dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[ProLab v8.2 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
+                android:text="[ProLab v8.2.1 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textIsSelectable="true" />
