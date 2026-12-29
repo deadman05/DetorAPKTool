@@ -3468,7 +3468,7 @@ public class ProLabFragment extends Fragment {
             return;
         }
         plProgress.setVisibility(View.VISIBLE);
-        appendConsole("[UE4 Static Finder v8.3.1] Scanning UTF-16LE (TCHAR) + ASCII anchors & decoding ARM64 ADRP+ADD/LDR...");
+        appendConsole("[UE4 Static Finder v8.3.2] .bss-Lock + UTF-16LE/ASCII + BL Getter scan starting...");
 
         executor.execute(() -> {
             try {
@@ -3500,7 +3500,8 @@ public class ProLabFragment extends Fragment {
 
                 runOnUi(() -> {
                     plProgress.setVisibility(View.GONE);
-                    appendConsole("[UE4 Static Finder v8.3.1] Done: " + rep.totalFound() + " hits (ASCII=" + rep.asciiAnchorsMatched + ", UTF16=" + rep.utf16AnchorsMatched + ", XREFs=" + rep.totalXrefsFound + ") in " + chosenLib);
+                    String bssInfo = rep.strictBssMode ? String.format(Locale.US, " | .bss=0x%X-0x%X", rep.bssStartRva, rep.bssEndRva) : "";
+                    appendConsole("[UE4 Static Finder v8.3.2] Done: " + rep.totalFound() + " hits (ASCII=" + rep.asciiAnchorsMatched + ", UTF16=" + rep.utf16AnchorsMatched + ", XREFs=" + rep.totalXrefsFound + bssInfo + ") in " + chosenLib);
                     if (flat.isEmpty()) {
                         Toast.makeText(getContext(), "No static UE4 globals found in " + chosenLib, Toast.LENGTH_LONG).show();
                         return;
@@ -3532,13 +3533,23 @@ public class ProLabFragment extends Fragment {
                                         .setNegativeButton("Close", null)
                                         .show();
                             })
-                            .setPositiveButton("Copy C++ Header (.h)", (d, w) -> {
+                            .setPositiveButton("Copy .h", (d, w) -> {
                                 String hdr = rep.toCppHeader();
                                 try {
                                     ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
                                     if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("UE4Offsets.h", hdr));
                                     Toast.makeText(getContext(), "Copied UE4Offsets.h to clipboard!", Toast.LENGTH_LONG).show();
                                 } catch (Throwable ignored) {}
+                            })
+                            .setNeutralButton("Save .h File", (d, w) -> {
+                                try {
+                                    String hdr = rep.toCppHeader();
+                                    String saved = FileHelper.saveTextToDownloads(requireContext(), hdr, "UE4Offsets_v832.h", "Dumps");
+                                    appendConsole("[UE4 Static Finder] Saved header: " + saved);
+                                    Toast.makeText(getContext(), "Saved: " + saved, Toast.LENGTH_LONG).show();
+                                } catch (Throwable e) {
+                                    Toast.makeText(getContext(), "Save error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                                }
                             })
                             .setNegativeButton("Close", null)
                             .show();

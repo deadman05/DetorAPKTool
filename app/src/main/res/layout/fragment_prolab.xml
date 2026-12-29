@@ -367,7 +367,7 @@
                         android:minHeight="44dp"
                         android:layout_marginTop="8dp"
                         android:paddingVertical="6dp"
-                        android:text="UE4 Static Finder (GWorld • GNames • GObjects • ProcessEvent)"
+                        android:text="UE4 Static Finder (.bss Lock: GWorld • GEngine • GNames • GObjects)"
                         android:textSize="10sp"
                         android:maxLines="2"
                         android:textColor="@color/bg_primary"
@@ -2046,7 +2046,7 @@
                 android:padding="10dp"
                 android:background="@drawable/bg_terminal"
                 android:fontFamily="monospace"
-                android:text="[ProLab v8.3.1 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
+                android:text="[ProLab v8.3.2 Ultra] Dumper • Patcher • Mod Menu • RAM Lab • Shizuku • Pak Lab • Lua Lab ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textIsSelectable="true" />
