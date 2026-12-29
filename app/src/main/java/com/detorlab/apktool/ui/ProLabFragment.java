@@ -40,6 +40,7 @@ import com.detorlab.apktool.engine.ShizukuDataManager;
 import com.detorlab.apktool.engine.LuaStudioEngine;
 import com.detorlab.apktool.engine.Ue4PakAnalyzer;
 import com.detorlab.apktool.engine.Ue4PakEngine;
+import com.detorlab.apktool.engine.Ue4StaticOffsetFinder;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -481,6 +482,7 @@ public class ProLabFragment extends Fragment {
         v.findViewById(R.id.plBtnFullSecurityReport).setOnClickListener(view -> showFullSecurityAuditDialog());
         v.findViewById(R.id.plBtnOpenStandaloneSo).setOnClickListener(view -> apkPicker.launch(new String[]{"*/*"}));
         v.findViewById(R.id.plBtnStringsExplorer).setOnClickListener(view -> openStringsExplorerPrompt());
+        v.findViewById(R.id.plBtnUe4StaticFinder).setOnClickListener(view -> runUe4StaticOffsetFinder());
         plTvProtectionBanner.setOnClickListener(view -> showFullSecurityAuditDialog());
 
         // Tab 2: Patcher Listeners
@@ -3454,6 +3456,106 @@ public class ProLabFragment extends Fragment {
         switchProLabTab(0);
         runNativeSoScan();
         Toast.makeText(getContext(), "Loaded dumped .so -> Pro Lab Dumper: " + soFile.getName(), Toast.LENGTH_LONG).show();
+    }
+
+
+    // ==================== v8.3 ULTRA: STATIC UE4 ARM64 OFFSET FINDER (NO VM / NO ROOT) ====================
+
+    private void runUe4StaticOffsetFinder() {
+        File target = SharedApkState.getCurrentApkFile();
+        if (target == null || !target.exists()) {
+            Toast.makeText(getContext(), "Pehle PUBG Lite / UE4 APK ya dumped libUE4.so select karein", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        plProgress.setVisibility(View.VISIBLE);
+        appendConsole("[UE4 Static Finder] Parsing ELF64 PT_LOAD & decoding ARM64 ADRP+ADD/LDR pairs (No VM needed)...");
+
+        executor.execute(() -> {
+            try {
+                ElfArm64Patcher.NativeScanResult scan = SharedApkState.getLastNativeScan();
+                if (scan == null) {
+                    scan = ElfArm64Patcher.scanNativeAndAssets(requireContext(), target, SharedApkState.getCurrentSplitFiles());
+                    SharedApkState.setLastNativeScan(scan);
+                }
+                String lib = SharedApkState.getSelectedNativeLibPath();
+                // Prefer libUE4.so automatically if present
+                for (String l : scan.arm64Libs) {
+                    if (l.toLowerCase(Locale.US).contains("libue4.so") || l.toLowerCase(Locale.US).contains("libunreal.so")) {
+                        lib = l;
+                        break;
+                    }
+                }
+                if (lib == null && !scan.arm64Libs.isEmpty()) lib = scan.arm64Libs.get(0);
+                if (lib == null) throw new Exception("No ARM64 .so library found in target");
+
+                final String chosenLib = lib;
+                byte[] soBytes = ElfArm64Patcher.readEntryFromBundle(requireContext(), target, SharedApkState.getCurrentSplitFiles(), chosenLib);
+                if (soBytes == null || soBytes.length < 4096) throw new Exception("Could not read " + chosenLib);
+
+                final Ue4StaticOffsetFinder.Ue4ScanReport rep = Ue4StaticOffsetFinder.analyze(chosenLib, soBytes);
+                final List<Ue4StaticOffsetFinder.Ue4OffsetCandidate> flat = new ArrayList<>();
+                for (List<Ue4StaticOffsetFinder.Ue4OffsetCandidate> grp : rep.grouped.values()) {
+                    flat.addAll(grp);
+                }
+
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[UE4 Static Finder] Done: " + rep.totalFound() + " candidates in " + chosenLib + " (" + rep.ptLoadCount + " PT_LOAD segs)");
+                    if (flat.isEmpty()) {
+                        Toast.makeText(getContext(), "No static UE4 globals found in " + chosenLib, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] rows = new String[flat.size()];
+                    for (int i = 0; i < flat.size(); i++) rows[i] = flat.get(i).displayLine();
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("UE4 Static Offsets (" + flat.size() + ") — Tap To Copy / Patch")
+                            .setItems(rows, (d, idx) -> {
+                                Ue4StaticOffsetFinder.Ue4OffsetCandidate c = flat.get(idx);
+                                String hex = String.format(Locale.US, "0x%X", c.rva);
+                                new AlertDialog.Builder(requireContext())
+                                        .setTitle(c.name + " • " + hex)
+                                        .setMessage("Method: " + c.method + " (" + c.confidence + "%)\n"
+                                                + "Detail: " + c.detail + "\nLibrary: " + chosenLib)
+                                        .setPositiveButton("Copy Hex", (d2, w2) -> {
+                                            try {
+                                                ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                                                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DetorUE4", hex));
+                                                Toast.makeText(getContext(), "Copied " + c.name + " = " + hex, Toast.LENGTH_SHORT).show();
+                                            } catch (Throwable ignored) {}
+                                        })
+                                        .setNeutralButton("Send -> Patcher", (d2, w2) -> {
+                                            SharedApkState.setSelectedNativeLibPath(chosenLib);
+                                            plEtOffset.setText(hex);
+                                            plEtPatchLabel.setText(c.name);
+                                            switchProLabTab(1);
+                                        })
+                                        .setNegativeButton("Close", null)
+                                        .show();
+                            })
+                            .setPositiveButton("Copy C++ Header (.h)", (d, w) -> {
+                                String hdr = rep.toCppHeader();
+                                try {
+                                    ClipboardManager cm = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("UE4Offsets.h", hdr));
+                                    Toast.makeText(getContext(), "Copied UE4Offsets.h to clipboard!", Toast.LENGTH_LONG).show();
+                                } catch (Throwable ignored) {}
+                            })
+                            .setNegativeButton("Close", null)
+                            .show();
+                });
+            } catch (OutOfMemoryError oom) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    Toast.makeText(getContext(), "libUE4.so too large for device RAM — close background apps & retry", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUi(() -> {
+                    plProgress.setVisibility(View.GONE);
+                    appendConsole("[UE4 Static Finder ERR] " + e.getMessage());
+                    Toast.makeText(getContext(), "UE4 Finder error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
     @Override

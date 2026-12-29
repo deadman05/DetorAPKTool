@@ -1062,6 +1062,16 @@ public class ElfArm64Patcher {
     }
 
     public static boolean isNoiseString(String s) {
+        if (s != null) {
+            if (s.contains("icu_53") || s.contains("icu_5") || s.contains("5physx") || s.contains("PxVehicle")
+                    || s.startsWith("Curl_") || s.startsWith("png_") || s.startsWith("hb_")
+                    || s.startsWith("OCSP_") || s.startsWith("PKCS7_") || s.startsWith("X509_")
+                    || s.startsWith("SHA512_") || s.startsWith("dtls1_") || s.startsWith("EC_KEY_")
+                    || s.contains("vraudio") || s.startsWith("pffft_") || s.startsWith("umtx_")
+                    || s.startsWith("ucnv_") || s.startsWith("uprv_")) {
+                return true;
+            }
+        }
         if (s == null || s.length() < 3) return true;
         String l = s.toLowerCase(Locale.US);
         // Compiler / C++ STL / LLVM / libc++abi / zlib noise
